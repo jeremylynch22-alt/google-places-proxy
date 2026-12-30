@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Jerberto's San Diego Mexican Food Map</title>
   <link rel="stylesheet" href="styles.css" />
-  <script id="google-maps-script" async defer></script>
 </head>
 <body>
   <h1>Mexican Restaurants in San Diego County</h1>
@@ -30,26 +29,19 @@
       <option value="4.5">4.5+</option>
     </select>
 
-    <input type="text" id="search" placeholder="Search by name..." />
+    <input type="text" id="search" placeholder="Search by name, then Enter" />
 
     <button id="toggleView">Toggle Map View</button>
   </div>
 
   <div id="loading" style="display: none;" class="loading-spinner">Loading places...</div>
-  <div id="map" style="width: 100%; height: 400px; display: none;"></div>
+  <div id="map"></div>
   <div id="results"></div>
 
+  <p id="status" role="status"></p>
+  <button id="loadMore" hidden>Load more</button>
+  <p class="attribution">Restaurant details, Google ratings and photos from <span translate="no">Google Maps</span></p>
+
   <script src="script.js" defer></script>
-  <script>
-  fetch('/api/maps-key')
-    .then(res => res.json())
-    .then(data => {
-      const script = document.getElementById('google-maps-script');
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${data.key}&callback=initMap`;
-    })
-    .catch(err => {
-      console.error("Failed to load Maps API:", err);
-    });
-</script>
 </body>
 </html>
