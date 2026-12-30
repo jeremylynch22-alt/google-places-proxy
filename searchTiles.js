@@ -68,6 +68,29 @@ function regionsFor(area) {
   return [...regions];
 }
 
+// How much of an area is probably in the region, from 0 to 1.
+function regionShare(area, region) {
+  let inRegion = 0;
+  for (let i = 0; i < 5; i++) {
+    for (let j = 0; j < 5; j++) {
+      const lat = area.south + ((area.north - area.south) * (i + 0.5)) / 5;
+      const lng = area.west + ((area.east - area.west) * (j + 0.5)) / 5;
+      if (nearestRegion(lat, lng) === region) inRegion++;
+    }
+  }
+  return inRegion / 25;
+}
+
+// The areas to search for a region, those most inside it first, so its first page is full.
+function tilesForRegion(tiles, region) {
+  if (region === "All") return tiles;
+  return tiles
+    .filter((tile) => tile.regions.includes(region))
+    .map((tile) => ({ tile, share: regionShare(tile, region) }))
+    .sort((a, b) => b.share - a.share)
+    .map(({ tile }) => tile);
+}
+
 function distanceFromDowntown(area) {
   return Math.hypot((area.south + area.north) / 2 - 32.7157, (area.west + area.east) / 2 + 117.1611);
 }
@@ -132,4 +155,4 @@ function createSearchTiles({ google, db, now = Date.now }) {
   };
 }
 
-module.exports = { createSearchTiles, buildTiles, zipToRegion, COUNTY, TEXT_QUERY };
+module.exports = { createSearchTiles, buildTiles, tilesForRegion, zipToRegion, COUNTY, TEXT_QUERY };

@@ -39,8 +39,7 @@ async function load({ reset }) {
   try {
     const data = await requestJson(`/api/restaurants?${query}`);
     if (thisLoad !== currentLoad) return; // a newer search replaced this one
-    const known = new Set(places.map((place) => place.id));
-    places.push(...data.places.filter((place) => !known.has(place.id)));
+    places = [...new Map([...places, ...data.places].map((place) => [place.id, place])).values()];
     nextCursor = data.nextCursor;
     render();
   } catch (err) {
