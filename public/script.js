@@ -4,7 +4,19 @@
 const $ = (id) => document.getElementById(id);
 const MENU_SIZE = 9; // before "Show all"
 const PAGE_SIZE = 24;
-const DRAWINGS = ["taco", "burrito", "birria", "molcajete"];
+// Drawings (images/dishes) for places without a photo. The first rule that fits the name counts.
+const DRAWINGS = [
+  [/marisco|seafood|fish|oyster|ceviche|shrimp|coastal/, ["seafood"]],
+  [/birri|menud|pozole/, ["birria"]],
+  [/torta/, ["torta"]],
+  [/tamal/, ["tamal"]],
+  [/burrito|burro/, ["burrito"]],
+  [/taco|taqu/, ["taco", "rolled-tacos"]],
+  [/bakery|panaderia|cafe|coffee/, ["concha"]],
+  [/cantina|tequila|agave|cocktail|\bbar\b/, ["margarita"]],
+  [/grill|carnitas|asad/, ["grill"]],
+  [/^/, ["storefront", "molcajete", "burrito", "taco", "rolled-tacos", "tamal"]],
+];
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
 let places = [];
@@ -83,11 +95,12 @@ function render() {
   drawPlaces(shown);
 }
 
-// A place without a photo gets one of the logo's drawings, always the same one.
+// A place without a photo gets a drawing that suits its name, always the same one.
 function createPhoto(place) {
   const drawing = () => {
     const number = [...place.id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
-    return element("img", { className: "photo drawing", src: `images/${DRAWINGS[number % DRAWINGS.length]}.webp`, alt: "", loading: "lazy" });
+    const [, choices] = DRAWINGS.find(([names]) => names.test(simplify(place.name)));
+    return element("img", { className: "photo drawing", src: `images/dishes/${choices[number % choices.length]}.svg`, alt: "", loading: "lazy" });
   };
   if (!place.photo) return drawing();
   const image = element("img", { className: "photo", alt: "", loading: "lazy", src: place.photo });
