@@ -2,9 +2,11 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const express = require("express");
 const regionToZips = require("./regionToZips");
-const { zipToRegion, COUNTY, TEXT_QUERY } = require("./searchTiles");
+const { tilesForRegion, zipToRegion, COUNTY, TEXT_QUERY } = require("./searchTiles");
 
-// Each search is billed, so one request stops after this many even if nothing matched.
+// A search can return few places in the chosen region, so one request keeps searching until it
+// has enough. Each search is billed, so it stops after the maximum either way.
+const ENOUGH_PLACES = 10;
 const MAX_SEARCHES_PER_REQUEST = 3;
 
 function encodeCursor(cursor) {
@@ -98,18 +100,18 @@ function createApp({ google, tiles, reviews, mapsBrowserKey, adminToken }) {
     try {
       const areas = name
         ? [COUNTY]
-        : (await tiles.get()).filter((tile) => region === "All" || tile.regions.includes(region));
+        : tilesForRegion(await tiles.get(), region);
       const textQuery = name ? `${name} ${TEXT_QUERY}` : TEXT_QUERY;
 
-      let found = [];
-      for (let i = 0; i < MAX_SEARCHES_PER_REQUEST && cursor && !found.length; i++) {
+      const found = [];
+      for (let i = 0; i < MAX_SEARCHES_PER_REQUEST && cursor && found.length < ENOUGH_PLACES; i++) {
         const area = areas[cursor.tile];
         if (!area) {
           cursor = null;
           break;
         }
         const page = await google.searchPlaces({ textQuery, area, pageToken: cursor.pageToken });
-        found = page.places.filter((place) => isWanted(place, region));
+        found.push(...page.places.filter((place) => isWanted(place, region)));
         if (page.nextPageToken) cursor = { tile: cursor.tile, pageToken: page.nextPageToken };
         else cursor = cursor.tile + 1 < areas.length ? { tile: cursor.tile + 1, pageToken: null } : null;
       }

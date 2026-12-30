@@ -51,6 +51,16 @@ test("filters regions by the ZIP code in the address", async (t) => {
   assert.ok(google.paidCalls() < 6, `used ${google.paidCalls()} paid searches`);
 });
 
+test("a region's first page starts inside the region, not in its neighbors", async (t) => {
+  // Downtown is searched as several areas that touch South, and is nearer the center.
+  const chulaVista = Array.from({ length: 70 }, (_, i) =>
+    place(`south-place-${i}`, 32.6 + (i % 10) * 0.004, -117.07 + Math.floor(i / 10) * 0.004, "91910")
+  );
+  const { get } = await start(t, { places: [...downtown, ...chulaVista] });
+  const page = await (await get("/api/restaurants?region=South")).json();
+  assert.ok(page.places.length >= 10, `only ${page.places.length} places`);
+});
+
 test("shows reviews and videos, including videos saved by the old app", async (t) => {
   const { all } = await start(t, {
     data: {
