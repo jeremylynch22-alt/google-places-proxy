@@ -9,6 +9,7 @@ let nextCursor = null;
 let currentLoad = 0;
 let map = null;
 let markers = [];
+const drafts = new Map(); // place ID -> { rating, video } typed but not saved yet
 
 function element(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -33,7 +34,7 @@ async function load({ reset }) {
   const query = new URLSearchParams({ region: $("region").value, name: $("search").value.trim() });
   if (nextCursor) query.set("cursor", nextCursor);
 
-  $("loading").style.display = "block";
+  $("loading").hidden = false;
   $("loadMore").hidden = true;
   $("status").textContent = "";
   try {
@@ -48,65 +49,108 @@ async function load({ reset }) {
     $("status").textContent = err.message;
     $("loadMore").hidden = false;
   } finally {
-    if (thisLoad === currentLoad) $("loading").style.display = "none";
+    if (thisLoad === currentLoad) $("loading").hidden = true;
   }
+}
+
+function isReviewed(place) {
+  return place.jerbertoRating !== null || Boolean(place.videoUrl);
 }
 
 function visiblePlaces() {
   const minimum = Number($("rating").value);
-  return places.filter((place) => !minimum || place.rating >= minimum);
+  const reviewedOnly = $("reviewedOnly").checked;
+  return places.filter((place) => (!minimum || place.rating >= minimum) && (!reviewedOnly || isReviewed(place)));
 }
 
 function render() {
   const shown = visiblePlaces();
-  $("results").replaceChildren(...shown.map(createCard));
+  const reviewed = shown.filter(isReviewed).sort((a, b) => (b.jerbertoRating ?? -1) - (a.jerbertoRating ?? -1));
+  const others = shown.filter((place) => !isReviewed(place));
+  $("reviewed").replaceChildren(...reviewed.map(createCard));
+  $("others").replaceChildren(...others.map(createRow));
+  $("reviewedSection").hidden = !reviewed.length;
+  $("othersSection").hidden = !others.length;
   $("loadMore").hidden = !nextCursor;
   $("status").textContent = shown.length || !currentLoad ? "" : nextCursor ? "No matches yet. Load more to keep looking." : "No restaurants found.";
   renderMarkers(shown);
 }
 
+function createPhoto(place) {
+  const placeholder = () => element("img", { className: "photo placeholder", src: "images/no-photo.webp", alt: "" });
+  if (!place.photo) return placeholder();
+  const image = element("img", { className: "photo", alt: place.name, loading: "lazy" });
+  image.src = `/api/photo?name=${encodeURIComponent(place.photo.name)}`;
+  image.addEventListener("error", () => {
+    image.closest("article")?.querySelector(".photo-credit")?.remove(); // the drawing is not theirs
+    image.replaceWith(placeholder());
+  });
+  return image;
+}
+
+// Google requires the photographer's name wherever a photo is shown.
+function createPhotoCredit(place) {
+  if (!place.photo?.credits.length) return "";
+  const credit = element("p", { className: "photo-credit" }, "Photo: ");
+  place.photo.credits.forEach(({ name, uri }, i) => {
+    if (i) credit.append(", ");
+    credit.append(uri ? element("a", { href: uri, target: "_blank", rel: "noopener", textContent: name }) : name);
+  });
+  return credit;
+}
+
+function createName(place) {
+  return element(
+    "h3",
+    {},
+    place.googleMapsUri
+      ? element("a", { href: place.googleMapsUri, target: "_blank", rel: "noopener", textContent: place.name })
+      : place.name
+  );
+}
+
+// A place Jerberto has reviewed.
 function createCard(place) {
-  const card = element("div", { className: "card" });
-
-  if (place.photo) {
-    const image = element("img", { alt: place.name, loading: "lazy" });
-    image.src = `/api/photo?name=${encodeURIComponent(place.photo.name)}`;
-    image.addEventListener("error", () => image.replaceWith(element("div", { className: "no-photo" })));
-    card.append(image);
-    if (place.photo.credits.length) {
-      const credit = element("p", { className: "photo-credit" }, "Photo: ");
-      place.photo.credits.forEach(({ name, uri }, i) => {
-        if (i) credit.append(", ");
-        credit.append(uri ? element("a", { href: uri, target: "_blank", rel: "noopener", textContent: name }) : name);
-      });
-      card.append(credit);
-    }
-  } else {
-    card.append(element("div", { className: "no-photo" }));
-  }
-
-  const title = place.googleMapsUri
-    ? element("a", { href: place.googleMapsUri, target: "_blank", rel: "noopener", textContent: place.name })
-    : place.name;
-  const body = element(
+  const top = element(
     "div",
-    { className: "card-body" },
-    element("h3", {}, title),
-    element("p", { textContent: place.address }),
-    element("p", { textContent: `Google Rating: ${place.rating ?? "N/A"}` })
+    { className: "card-top" },
+    element("div", {}, createName(place), element("p", { textContent: place.address }))
   );
   if (place.jerbertoRating !== null) {
-    body.append(element("p", { textContent: `Jerberto's Rating: ${place.jerbertoRating}` }));
+    const score = element("div", { className: "score", textContent: place.jerbertoRating.toFixed(1) });
+    score.setAttribute("role", "img");
+    score.setAttribute("aria-label", `Jerberto's Rating: ${place.jerbertoRating} out of 5`);
+    top.append(score);
   }
+
+  const bottom = element(
+    "div",
+    { className: "card-bottom" },
+    element("span", {}, "Google rating ", element("strong", { textContent: place.rating ?? "N/A" }))
+  );
   if (place.videoUrl) {
-    const button = element("button", { className: "video-icon", textContent: "📹" });
-    button.setAttribute("aria-label", `Watch the video review of ${place.name}`);
-    button.addEventListener("click", () => showVideo(place.videoUrl));
-    body.append(button);
+    const button = element("button", { type: "button", className: "watch", textContent: "Watch review" });
+    button.setAttribute("aria-label", `Watch review of ${place.name}`);
+    button.addEventListener("click", () => showVideo(place));
+    bottom.append(button);
   }
+
+  const body = element("div", { className: "card-body" }, top, bottom, createPhotoCredit(place));
   if (editMode) body.append(createEditForm(place));
-  card.append(body);
-  return card;
+  return element("article", { className: "card" }, createPhoto(place), body);
+}
+
+// A place still to try.
+function createRow(place) {
+  const row = element(
+    "article",
+    { className: "row" },
+    createPhoto(place),
+    element("div", {}, createName(place), element("p", { textContent: place.address }), createPhotoCredit(place)),
+    element("div", { className: "google-score" }, element("strong", { textContent: place.rating ?? "N/A" }), "Google")
+  );
+  if (editMode) row.append(createEditForm(place));
+  return row;
 }
 
 function youtubeId(url) {
@@ -117,26 +161,38 @@ function youtubeId(url) {
   return null;
 }
 
-function showVideo(url) {
-  const id = youtubeId(url);
+function showVideo({ name, videoUrl }) {
+  const id = youtubeId(videoUrl);
   const player = id
     ? element("iframe", {
         src: `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1`,
         allow: "autoplay; fullscreen",
         title: "Video review",
       })
-    : element("video", { src: url, controls: true, autoplay: true });
-  const close = element("button", { className: "close", textContent: "×" });
-  close.setAttribute("aria-label", "Close");
-  const modal = element("div", { className: "modal" }, element("div", { className: "modal-content" }, close, player));
-  close.addEventListener("click", () => modal.remove());
-  document.body.append(modal);
+    : element("video", { src: videoUrl, controls: true, autoplay: true });
+  const close = element("button", { type: "button", textContent: "Close" });
+  const dialog = element(
+    "dialog",
+    { className: "video-dialog" },
+    element("div", { className: "video-head" }, element("h2", { textContent: name }), close),
+    player
+  );
+  dialog.setAttribute("aria-label", `Video review of ${name}`);
+  close.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (event) => event.target === dialog && dialog.close()); // the backdrop
+  dialog.addEventListener("close", () => dialog.remove()); // also stops the video
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function createEditForm(place) {
-  const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
-  const video = element("input", { type: "url", placeholder: "https://", value: place.videoUrl ?? "" });
-  const message = element("p");
+  // The list is redrawn when it changes, so put back anything typed but not saved.
+  const draft = drafts.get(place.id);
+  const rating = element("input", {
+    type: "number", min: 0, max: 5, step: 0.1, value: draft?.rating ?? place.jerbertoRating ?? "",
+  });
+  const video = element("input", { type: "url", placeholder: "https://", value: draft?.video ?? place.videoUrl ?? "" });
+  const message = element("p", { textContent: draft ? "Not saved yet." : "" });
   const form = element(
     "form",
     { className: "edit-form" },
@@ -145,8 +201,13 @@ function createEditForm(place) {
     element("button", { textContent: "Save" }),
     message
   );
+  form.addEventListener("input", () => {
+    drafts.set(place.id, { rating: rating.value, video: video.value });
+    message.textContent = "Not saved yet.";
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const submitted = drafts.get(place.id);
     message.textContent = "Saving...";
     try {
       const saved = await requestJson(`/api/reviews/${encodeURIComponent(place.id)}`, {
@@ -158,7 +219,14 @@ function createEditForm(place) {
         }),
       });
       Object.assign(place, saved);
-      message.textContent = "Saved.";
+      const summary = saved.jerbertoRating === null ? "no rating" : saved.jerbertoRating;
+      // Anything typed while this was saving is still unsaved.
+      if (drafts.get(place.id) === submitted) {
+        drafts.delete(place.id);
+        message.textContent = `Saved ${summary} for ${place.name}.`;
+      } else {
+        message.textContent = `Saved ${summary} for ${place.name}. Your latest change is not saved yet.`;
+      }
     } catch (err) {
       message.textContent = err.message;
     }
@@ -185,26 +253,41 @@ function loadMap() {
   return mapLoading;
 }
 
+// The score in the logo's magnifying glass, or a red dot for a place still to try.
+function markerIcon(place) {
+  if (place.jerbertoRating === null) {
+    return { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: "#C93D1B", fillOpacity: 1, strokeColor: "#FFF6E8", strokeWeight: 2 };
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="58" height="58"><path d="M36 36l14 14" stroke="#331A08" stroke-width="10" stroke-linecap="round"/><circle cx="23" cy="23" r="20" fill="#331A08" stroke="#331A08" stroke-width="6"/><circle cx="23" cy="23" r="18" fill="none" stroke="#FFF6E8" stroke-width="3"/><text x="23" y="29" text-anchor="middle" font-family="Arial Narrow,Arial,sans-serif" font-weight="700" font-size="16" fill="#F5AE2E">${place.jerbertoRating.toFixed(1)}</text></svg>`;
+  return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, anchor: new google.maps.Point(23, 23) };
+}
+
 function renderMarkers(shown) {
   if (!map) return;
   markers.forEach((marker) => marker.setMap(null));
   markers = shown
     .filter((place) => place.location)
-    .map((place) => new google.maps.Marker({ position: place.location, map, title: place.name }));
+    .map((place) => new google.maps.Marker({
+      position: place.location, map, title: place.name, icon: markerIcon(place), zIndex: place.jerbertoRating === null ? 1 : 2,
+    }));
+}
+
+function showMapView(showMap) {
+  $("map").style.display = showMap ? "block" : "none";
+  $("results").hidden = showMap;
+  $("toggleView").textContent = showMap ? "Show list" : "Show map";
 }
 
 async function toggleMap() {
-  const showMap = $("map").style.display !== "block";
-  $("map").style.display = showMap ? "block" : "none";
-  $("results").style.display = showMap ? "none" : "grid";
+  const showMap = !$("results").hidden;
+  showMapView(showMap);
   if (!showMap || map) return;
   try {
     await loadMap();
     map = new google.maps.Map($("map"), { zoom: 9, center: { lat: 32.7157, lng: -117.1611 } });
     renderMarkers(visiblePlaces());
   } catch (err) {
-    $("map").style.display = "none";
-    $("results").style.display = "grid";
+    showMapView(false);
     $("status").textContent = err.message;
   }
 }
@@ -216,6 +299,7 @@ if (editMode) {
 $("region").addEventListener("change", () => load({ reset: true }));
 $("search").addEventListener("change", () => load({ reset: true })); // fires on Enter, not on each letter
 $("rating").addEventListener("change", render);
+$("reviewedOnly").addEventListener("change", render);
 $("loadMore").addEventListener("click", () => load({ reset: false }));
 $("toggleView").addEventListener("click", toggleMap);
 load({ reset: true });
