@@ -1,149 +1,222 @@
-// script.js
+// Each page of results is a billed Google search. Region and name searches start a new
+// one; the rating filter and the map only reuse what is already loaded.
 
-let map;
-let allPlaces = [];
+const $ = (id) => document.getElementById(id);
+const editMode = new URLSearchParams(location.search).get("edit") === "1";
+
+let places = [];
+let nextCursor = null;
+let currentLoad = 0;
+let map = null;
 let markers = [];
 
-function initMap() {
-  map = new google.maps.Map(document.getElementById("map"), {
-    zoom: 9,
-    center: { lat: 32.7157, lng: -117.1611 }, // San Diego
-  });
+function element(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
 }
 
-async function fetchAndRender() {
-  const loading = document.getElementById("loading");
-  const results = document.getElementById("results");
-  const regionEl = document.getElementById("region");
-  const ratingEl = document.getElementById("rating");
-  const searchEl = document.getElementById("search");
+async function requestJson(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `The server answered ${response.status}.`);
+  return data;
+}
 
-  if (!loading || !results || !regionEl || !ratingEl || !searchEl) return;
+async function load({ reset }) {
+  const thisLoad = ++currentLoad;
+  if (reset) {
+    places = [];
+    nextCursor = null;
+    render();
+  }
+  const query = new URLSearchParams({ region: $("region").value, name: $("search").value.trim() });
+  if (nextCursor) query.set("cursor", nextCursor);
 
-  loading.style.display = "block";
-  results.innerHTML = "";
-
-  const region = regionEl.value;
-  const ratingFilter = parseFloat(ratingEl.value);
-  const searchQuery = searchEl.value.toLowerCase();
-
+  $("loading").style.display = "block";
+  $("loadMore").hidden = true;
+  $("status").textContent = "";
   try {
-    const response = await fetch(`/api/google-places?region=${region}`);
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errorText}`);
-    }
-
-    let data;
-    try {
-      data = await response.json();
-    } catch (parseError) {
-      const raw = await response.text();
-      throw new Error(`Failed to parse JSON. Raw response: ${raw}`);
-    }
-
-    const places = data.places;
-
-    if (!places || !Array.isArray(places)) {
-      throw new Error(`Expected an array but got: ${JSON.stringify(data)}`);
-    }
-
-    allPlaces = places.filter(
-      (place) =>
-        (!place.rating || place.rating >= ratingFilter) &&
-        (!searchQuery || place.name.toLowerCase().includes(searchQuery))
-    );
-
-    renderPlaces();
+    const data = await requestJson(`/api/restaurants?${query}`);
+    if (thisLoad !== currentLoad) return; // a newer search replaced this one
+    const known = new Set(places.map((place) => place.id));
+    places.push(...data.places.filter((place) => !known.has(place.id)));
+    nextCursor = data.nextCursor;
+    render();
   } catch (err) {
-    console.error("Failed to fetch places:", err);
-    results.innerHTML = `<p>Failed to load results: ${err.message}</p>`;
+    if (thisLoad !== currentLoad) return;
+    render();
+    $("status").textContent = err.message;
+    $("loadMore").hidden = false;
   } finally {
-    loading.style.display = "none";
+    if (thisLoad === currentLoad) $("loading").style.display = "none";
   }
 }
 
-function renderPlaces() {
-  const results = document.getElementById("results");
-  if (!results) return;
-
-  results.innerHTML = "";
-  markers.forEach((m) => m.setMap(null));
-  markers = [];
-
-  allPlaces.forEach((place) => {
-    const card = document.createElement("div");
-    card.className = "card";
-
-    // Fallbacks
-    const photoUrl = place.photoRef
-      ? `/api/photo?ref=${place.photoRef}`
-      : "https://via.placeholder.com/150";
-    const address = place.address || place.vicinity || place.formatted_address || "Address unavailable";
-
-    card.innerHTML = `
-      <img src="${photoUrl}" alt="${place.name}" onerror="this.src='https://via.placeholder.com/150'" />
-      <div class="card-body">
-        <h3>${place.name}</h3>
-        <p>${address}</p>
-        <p>Google Rating: ${place.rating || "N/A"}</p>
-        ${place.jerbertoRating ? `<p>Jerberto's Rating: ${place.jerbertoRating}</p>` : ""}
-        ${place.videoUrl ? `<span class="video-icon" onclick="showVideo('${place.videoUrl}')">📹</span>` : ""}
-      </div>
-    `;
-
-    results.appendChild(card);
-
-    if (map && place.location) {
-      const marker = new google.maps.Marker({
-        position: place.location,
-        map,
-        title: place.name,
-      });
-      markers.push(marker);
-    }
-  });
+function visiblePlaces() {
+  const minimum = Number($("rating").value);
+  return places.filter((place) => !minimum || place.rating >= minimum);
 }
 
+function render() {
+  const shown = visiblePlaces();
+  $("results").replaceChildren(...shown.map(createCard));
+  $("loadMore").hidden = !nextCursor;
+  $("status").textContent = shown.length || !currentLoad ? "" : nextCursor ? "No matches yet. Load more to keep looking." : "No restaurants found.";
+  renderMarkers(shown);
+}
+
+function createCard(place) {
+  const card = element("div", { className: "card" });
+
+  if (place.photo) {
+    const image = element("img", { alt: place.name, loading: "lazy" });
+    image.src = `/api/photo?name=${encodeURIComponent(place.photo.name)}`;
+    image.addEventListener("error", () => image.replaceWith(element("div", { className: "no-photo" })));
+    card.append(image);
+    if (place.photo.credits.length) {
+      const credit = element("p", { className: "photo-credit" }, "Photo: ");
+      place.photo.credits.forEach(({ name, uri }, i) => {
+        if (i) credit.append(", ");
+        credit.append(uri ? element("a", { href: uri, target: "_blank", rel: "noopener", textContent: name }) : name);
+      });
+      card.append(credit);
+    }
+  } else {
+    card.append(element("div", { className: "no-photo" }));
+  }
+
+  const title = place.googleMapsUri
+    ? element("a", { href: place.googleMapsUri, target: "_blank", rel: "noopener", textContent: place.name })
+    : place.name;
+  const body = element(
+    "div",
+    { className: "card-body" },
+    element("h3", {}, title),
+    element("p", { textContent: place.address }),
+    element("p", { textContent: `Google Rating: ${place.rating ?? "N/A"}` })
+  );
+  if (place.jerbertoRating !== null) {
+    body.append(element("p", { textContent: `Jerberto's Rating: ${place.jerbertoRating}` }));
+  }
+  if (place.videoUrl) {
+    const button = element("button", { className: "video-icon", textContent: "📹" });
+    button.setAttribute("aria-label", `Watch the video review of ${place.name}`);
+    button.addEventListener("click", () => showVideo(place.videoUrl));
+    body.append(button);
+  }
+  if (editMode) body.append(createEditForm(place));
+  card.append(body);
+  return card;
+}
+
+function youtubeId(url) {
+  const { hostname, pathname, searchParams } = new URL(url);
+  const host = hostname.replace(/^(www|m)\./, "");
+  if (host === "youtu.be") return pathname.slice(1);
+  if (host === "youtube.com") return searchParams.get("v") || /^\/(?:shorts|embed)\/([^/]+)/.exec(pathname)?.[1];
+  return null;
+}
 
 function showVideo(url) {
-  const modal = document.createElement("div");
-  modal.className = "modal";
-  modal.innerHTML = `
-    <div class="modal-content">
-      <span class="close" onclick="this.parentElement.parentElement.remove()">&times;</span>
-      <video controls autoplay>
-        <source src="${url}" type="video/mp4">
-        Your browser does not support the video tag.
-      </video>
-    </div>
-  `;
-  document.body.appendChild(modal);
+  const id = youtubeId(url);
+  const player = id
+    ? element("iframe", {
+        src: `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1`,
+        allow: "autoplay; fullscreen",
+        title: "Video review",
+      })
+    : element("video", { src: url, controls: true, autoplay: true });
+  const close = element("button", { className: "close", textContent: "×" });
+  close.setAttribute("aria-label", "Close");
+  const modal = element("div", { className: "modal" }, element("div", { className: "modal-content" }, close, player));
+  close.addEventListener("click", () => modal.remove());
+  document.body.append(modal);
 }
 
-window.addEventListener("DOMContentLoaded", () => {
-  const regionEl = document.getElementById("region");
-  const ratingEl = document.getElementById("rating");
-  const searchEl = document.getElementById("search");
-  const toggleViewEl = document.getElementById("toggleView");
+function createEditForm(place) {
+  const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
+  const video = element("input", { type: "url", placeholder: "https://", value: place.videoUrl ?? "" });
+  const message = element("p");
+  const form = element(
+    "form",
+    { className: "edit-form" },
+    element("label", {}, "Jerberto's Rating (0 to 5)", rating),
+    element("label", {}, "Video link", video),
+    element("button", { textContent: "Save" }),
+    message
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    message.textContent = "Saving...";
+    try {
+      const saved = await requestJson(`/api/reviews/${encodeURIComponent(place.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${$("password").value}` },
+        body: JSON.stringify({
+          jerbertoRating: rating.value === "" ? null : Number(rating.value),
+          videoUrl: video.value.trim() || null,
+        }),
+      });
+      Object.assign(place, saved);
+      message.textContent = "Saved.";
+    } catch (err) {
+      message.textContent = err.message;
+    }
+  });
+  return form;
+}
 
-  if (regionEl) regionEl.addEventListener("change", fetchAndRender);
-  if (ratingEl) ratingEl.addEventListener("change", fetchAndRender);
-  if (searchEl) searchEl.addEventListener("input", fetchAndRender);
-  if (toggleViewEl) {
-    toggleViewEl.addEventListener("click", () => {
-      const mapDiv = document.getElementById("map");
-      const resultsDiv = document.getElementById("results");
-      const isMapVisible = mapDiv && mapDiv.style.display === "block";
-      if (mapDiv && resultsDiv) {
-        mapDiv.style.display = isMapVisible ? "none" : "block";
-        resultsDiv.style.display = isMapVisible ? "grid" : "none";
-      }
-    });
+let mapLoading = null;
+function loadMap() {
+  if (!mapLoading) {
+    mapLoading = requestJson("/api/maps-key").then(
+      ({ key }) =>
+        new Promise((resolve, reject) => {
+          window.initMap = resolve;
+          const script = element("script", {
+            src: `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&callback=initMap&loading=async`,
+          });
+          script.addEventListener("error", () => reject(new Error("The map could not be loaded.")));
+          document.head.append(script);
+        })
+    );
+    mapLoading.catch(() => (mapLoading = null));
   }
+  return mapLoading;
+}
 
-  fetchAndRender();
-});
+function renderMarkers(shown) {
+  if (!map) return;
+  markers.forEach((marker) => marker.setMap(null));
+  markers = shown
+    .filter((place) => place.location)
+    .map((place) => new google.maps.Marker({ position: place.location, map, title: place.name }));
+}
 
-window.initMap = initMap;
+async function toggleMap() {
+  const showMap = $("map").style.display !== "block";
+  $("map").style.display = showMap ? "block" : "none";
+  $("results").style.display = showMap ? "none" : "grid";
+  if (!showMap || map) return;
+  try {
+    await loadMap();
+    map = new google.maps.Map($("map"), { zoom: 9, center: { lat: 32.7157, lng: -117.1611 } });
+    renderMarkers(visiblePlaces());
+  } catch (err) {
+    $("map").style.display = "none";
+    $("results").style.display = "grid";
+    $("status").textContent = err.message;
+  }
+}
+
+if (editMode) {
+  const password = element("input", { type: "password", id: "password", placeholder: "Editing password" });
+  document.querySelector(".filters").append(password);
+}
+$("region").addEventListener("change", () => load({ reset: true }));
+$("search").addEventListener("change", () => load({ reset: true })); // fires on Enter, not on each letter
+$("rating").addEventListener("change", render);
+$("loadMore").addEventListener("click", () => load({ reset: false }));
+$("toggleView").addEventListener("click", toggleMap);
+load({ reset: true });
