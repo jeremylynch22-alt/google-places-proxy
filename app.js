@@ -2,185 +2,179 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const express = require("express");
 const regionToZips = require("./regionToZips");
-const { tilesForRegion, zipToRegion, COUNTY, TEXT_QUERY } = require("./searchTiles");
+const { createLimiter } = require("./limiter");
+const { videoStill, youtubeId } = require("./youtube");
 
-// A search can return few places in the chosen region, so one request keeps searching until it
-// has enough. Each search is billed, so it stops after the maximum either way.
-const ENOUGH_PLACES = 10;
-const MAX_SEARCHES_PER_REQUEST = 3;
+const COUNTY = { south: 32.5, north: 33.6, west: -117.7, east: -116.0 };
+const MAX_PHOTO_BYTES = 900_000; // a Firestore document holds up to 1 MiB
 
-function encodeCursor(cursor) {
-  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+class BadRequest extends Error {}
+
+function text(value, label, { max, required = false }) {
+  if (value === undefined || value === null) value = "";
+  if (typeof value !== "string") throw new BadRequest(`${label} must be text.`);
+  value = value.trim();
+  if (required && !value) throw new BadRequest(`${label} is missing.`);
+  if (value.length > max) throw new BadRequest(`${label} can have up to ${max} characters.`);
+  return value;
 }
 
-function decodeCursor(text) {
-  if (!text) return { tile: 0, pageToken: null };
-  try {
-    const { tile, pageToken } = JSON.parse(Buffer.from(text, "base64url").toString());
-    if (Number.isInteger(tile) && tile >= 0 && (pageToken === null || typeof pageToken === "string")) {
-      return { tile, pageToken };
-    }
-  } catch {}
-  return null;
-}
-
-function zipOf(address) {
-  return /\bCA (\d{5})\b/.exec(address || "")?.[1];
-}
-
-function isWanted(place, region) {
-  if (place.businessStatus === "CLOSED_PERMANENTLY") return false;
-  const zip = zipOf(place.formattedAddress);
-  if (!zip) return false;
-  if (region !== "All") return zipToRegion[zip] === region;
-  return zip in zipToRegion || /^(919|920|921)/.test(zip);
-}
-
-function formatPlace(place, review) {
-  const photo = place.photos?.[0];
-  return {
-    id: place.id,
-    name: place.displayName?.text || "Unnamed restaurant",
-    address: place.formattedAddress,
-    rating: place.rating ?? null,
-    location: place.location ? { lat: place.location.latitude, lng: place.location.longitude } : null,
-    googleMapsUri: place.googleMapsUri || null,
-    photo: photo
-      ? {
-          name: photo.name,
-          credits: (photo.authorAttributions || []).map(({ displayName, uri }) => ({ name: displayName, uri })),
-        }
-      : null,
-    jerbertoRating: review?.jerbertoRating ?? null,
-    videoUrl: review?.videoUrl ?? null,
+function parsePlace(body) {
+  const { jerbertoRating = null, videoUrl = null, region, lat = null, lng = null, hidden = false } = body || {};
+  const place = {
+    name: text(body?.name, "The name", { max: 100, required: true }),
+    address: text(body?.address, "The address", { max: 200 }),
   };
-}
-
-function parseReview(body) {
-  const { jerbertoRating, videoUrl } = body || {};
+  if (!Object.hasOwn(regionToZips, region)) throw new BadRequest("Choose a region.");
   if (jerbertoRating !== null && !(typeof jerbertoRating === "number" && jerbertoRating >= 0 && jerbertoRating <= 5)) {
-    return { error: "The rating must be a number from 0 to 5, or empty." };
+    throw new BadRequest("The rating must be a number from 0 to 5, or empty.");
   }
   if (videoUrl !== null) {
-    if (typeof videoUrl !== "string" || !URL.canParse(videoUrl) || new URL(videoUrl).protocol !== "https:") {
-      return { error: "The video must be a link that starts with https://, or empty." };
+    if (typeof videoUrl !== "string" || videoUrl.length > 500 || !URL.canParse(videoUrl) || new URL(videoUrl).protocol !== "https:") {
+      throw new BadRequest("The video must be a link that starts with https://, or empty.");
     }
   }
-  const review = { jerbertoRating, videoUrl };
-  // Typed by Jerberto. A name copied from Google may not be stored.
-  if (body.name !== undefined) {
-    if (body.name !== null && (typeof body.name !== "string" || !body.name.trim() || body.name.length > 100)) {
-      return { error: "The name must be 1 to 100 letters, or empty." };
-    }
-    review.name = body.name && body.name.trim();
+  if (lat !== null || lng !== null) {
+    const inCounty = typeof lat === "number" && typeof lng === "number"
+      && lat >= COUNTY.south && lat <= COUNTY.north && lng >= COUNTY.west && lng <= COUNTY.east;
+    if (!inCounty) throw new BadRequest("The map position must be in San Diego County, or empty.");
   }
-  if (body.region !== undefined) {
-    if (body.region !== null && !Object.hasOwn(regionToZips, body.region)) return { error: "Unknown region." };
-    review.region = body.region;
-  }
-  return { review };
+  if (typeof hidden !== "boolean") throw new BadRequest("Hidden must be true or false.");
+  return { ...place, region, lat, lng, jerbertoRating, videoUrl, hidden };
+}
+
+function documentId(value) {
+  if (typeof value !== "string" || !/^[\w-]{1,300}$/.test(value) || /^__.*__$/.test(value)) throw new BadRequest("Invalid ID.");
+  return value;
 }
 
 function sameToken(given, expected) {
-  const hash = (text) => crypto.createHash("sha256").update(text).digest();
+  const hash = (value) => crypto.createHash("sha256").update(value).digest();
   return crypto.timingSafeEqual(hash(given), hash(expected));
 }
 
-function createApp({ google, tiles, reviews, mapsBrowserKey, adminToken }) {
+// What browsers get. A photo's address changes when the photo does.
+function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, videoUrl, photo, photoFrom, hidden }) {
+  return {
+    id, name, address, region, lat, lng, jerbertoRating, videoUrl,
+    youtubeId: videoUrl && youtubeId(videoUrl),
+    photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
+    ...(photoFrom === "own" && { ownPhoto: true }),
+    ...(hidden && { hidden }),
+  };
+}
+
+function createApp({ guide, adminToken, fetch }) {
   const app = express();
-  app.use(express.json({ limit: "10kb" }));
+  const suggestionLimit = createLimiter({ perVisitor: 5, total: 60 });
+  const passwordLimit = createLimiter({ perVisitor: 20, total: Infinity });
+  // Render's proxy sets this header. It is only counted in memory, never saved.
+  const visitor = (req) => req.get("cf-connecting-ip") || req.ip;
+
+  // Express 4 does not catch errors from async handlers.
+  const handle = (failure, handler) => async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
+      console.error(`${failure}:`, err);
+      res.status(500).json({ error: `${failure}. Please try again.` });
+    }
+  };
+
+  function editorOnly(req, res, next) {
+    if (!adminToken) return res.status(503).json({ error: "Editing is not set up. Set ADMIN_TOKEN on the server." });
+    if (passwordLimit.isFull(visitor(req))) return res.status(429).json({ error: "Too many wrong passwords. Try again in an hour." });
+    const given = /^Bearer (.+)$/.exec(req.get("Authorization") || "")?.[1];
+    if (!given || !sameToken(given, adminToken)) {
+      passwordLimit.add(visitor(req));
+      return res.status(401).json({ error: "Wrong password." });
+    }
+    res.set("Cache-Control", "no-store");
+    next();
+  }
 
   app.get("/", (req, res) => res.redirect("/demo.html"));
   app.use(express.static(path.join(__dirname, "public")));
+  app.use(express.json({ limit: "10kb" }));
 
-  // Responses hold Google content, which must not be cached.
-  app.use("/api", (req, res, next) => {
-    res.set("Cache-Control", "no-store");
-    next();
-  });
+  app.get("/api/places", handle("The restaurants could not be loaded", async (req, res) => {
+    res.set("Cache-Control", "no-cache"); // ask each time, but send it again only if it changed
+    res.json({ places: (await guide.list()).map(publicPlace) });
+  }));
 
-  // One page of restaurants. Pass the returned nextCursor back to get the next page.
-  app.get("/api/restaurants", async (req, res) => {
-    const region = req.query.region || "All";
-    const name = String(req.query.name || "").trim().slice(0, 100);
-    let cursor = decodeCursor(req.query.cursor);
-    if (region !== "All" && !Object.hasOwn(regionToZips, region)) {
-      return res.status(400).json({ error: "Unknown region" });
+  app.get("/api/photos/:id", handle("The photo could not be loaded", async (req, res) => {
+    const jpeg = await guide.photo(documentId(req.params.id));
+    if (!jpeg) return res.status(404).end();
+    res.set("Cache-Control", "public, max-age=31536000, immutable").type("jpeg").send(jpeg);
+  }));
+
+  app.post("/api/suggestions", handle("Your suggestion could not be sent", async (req, res) => {
+    const suggestion = {
+      name: text(req.body?.name, "The restaurant's name", { max: 100, required: true }),
+      area: text(req.body?.area, "The address or area", { max: 200, required: true }),
+      note: text(req.body?.note, "The note", { max: 500 }),
+    };
+    if (req.body.website) return res.status(201).json({}); // people can't see this field, so a program filled it in
+    if (suggestionLimit.isFull(visitor(req))) {
+      return res.status(429).json({ error: "That's a lot of suggestions. Please try again in an hour." });
     }
-    if (!cursor) return res.status(400).json({ error: "Invalid cursor" });
-
-    try {
-      const areas = name
-        ? [COUNTY]
-        : tilesForRegion(await tiles.get(), region);
-      const textQuery = name ? `${name} ${TEXT_QUERY}` : TEXT_QUERY;
-
-      const found = [];
-      for (let i = 0; i < MAX_SEARCHES_PER_REQUEST && cursor && found.length < ENOUGH_PLACES; i++) {
-        const area = areas[cursor.tile];
-        if (!area) {
-          cursor = null;
-          break;
-        }
-        const page = await google.searchPlaces({ textQuery, area, pageToken: cursor.pageToken });
-        found.push(...page.places.filter((place) => isWanted(place, region)));
-        if (page.nextPageToken) cursor = { tile: cursor.tile, pageToken: page.nextPageToken };
-        else cursor = cursor.tile + 1 < areas.length ? { tile: cursor.tile + 1, pageToken: null } : null;
-      }
-
-      const byId = await reviews.forPlaces(found.map((place) => place.id));
-      res.json({
-        places: found.map((place) => formatPlace(place, byId[place.id])),
-        nextCursor: cursor && encodeCursor(cursor),
-      });
-    } catch (err) {
-      console.error("Restaurant search failed:", err);
-      res.status(502).json({ error: "Restaurants could not be loaded. Please try again." });
+    suggestionLimit.add(visitor(req));
+    if (!(await guide.suggest(suggestion))) {
+      return res.status(503).json({ error: "Jerberto has a full plate of suggestions. Please try again later." });
     }
-  });
+    res.status(201).json({});
+  }));
 
-  // Every place Jerberto has reviewed, best first. Uses only what Jerberto entered, so it
-  // costs no Google lookups. Places reviewed before names were added have name null.
-  app.get("/api/reviewed", async (req, res) => {
-    try {
-      res.json({ places: await reviews.list() });
-    } catch (err) {
-      console.error("Reviewed places failed:", err);
-      res.status(502).json({ error: "Jerberto's menu could not be loaded. Please try again." });
+  // Everything the editing page needs, including what visitors don't see.
+  app.get("/api/editor", editorOnly, handle("The editing page could not be loaded", async (req, res) => {
+    const [places, oldReviews, suggestions] = await Promise.all([
+      guide.list({ withHidden: true }), guide.unmatchedReviews(), guide.suggestions(),
+    ]);
+    res.json({ places: places.map(publicPlace), oldReviews, suggestions });
+  }));
+
+  async function savePlace(id, req, res) {
+    let place = await guide.save(id, parsePlace(req.body), {
+      oldReview: req.body.oldReview && documentId(req.body.oldReview),
+      suggestion: req.body.suggestion && documentId(req.body.suggestion),
+    });
+    // Without a photo of Jerberto's own, show a picture from the video.
+    const video = place.videoUrl && youtubeId(place.videoUrl);
+    if (place.photoFrom !== "own" && place.photoFrom !== video) {
+      const still = video && (await videoStill(video, fetch));
+      if (still) place = await guide.savePhoto(id, still, video);
+      else if (place.photo) place = await guide.removePhoto(id);
     }
-  });
+    res.json(publicPlace(place));
+  }
 
-  app.get("/api/photo", async (req, res) => {
-    if (!google.isPhotoName(req.query.name)) return res.status(400).send("Invalid photo name");
-    try {
-      res.redirect(await google.photoUri(req.query.name));
-    } catch (err) {
-      console.error("Photo failed:", err.message);
-      res.status(502).send("Photo unavailable");
-    }
-  });
+  app.post("/api/places", editorOnly, handle("The restaurant could not be saved", (req, res) =>
+    savePlace(`own-${crypto.randomUUID()}`, req, res)));
 
-  // The map key is visible to browsers by design. Never send GOOGLE_API_KEY here.
-  app.get("/api/maps-key", (req, res) => {
-    if (!mapsBrowserKey) return res.status(503).json({ error: "The map is not set up yet." });
-    res.json({ key: mapsBrowserKey });
-  });
+  app.put("/api/places/:id", editorOnly, handle("The restaurant could not be saved", async (req, res) => {
+    const id = documentId(req.params.id);
+    if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    await savePlace(id, req, res);
+  }));
 
-  app.put("/api/reviews/:placeId", async (req, res) => {
-    if (!adminToken) return res.status(503).json({ error: "Editing is not set up. Set ADMIN_TOKEN on the server." });
-    const given = /^Bearer (.+)$/.exec(req.get("Authorization") || "")?.[1];
-    if (!given || !sameToken(given, adminToken)) return res.status(401).json({ error: "Wrong password." });
-    if (!/^[\w-]{10,300}$/.test(req.params.placeId)) return res.status(400).json({ error: "Invalid place ID." });
+  app.put("/api/photos/:id", editorOnly, express.raw({ type: "image/jpeg", limit: MAX_PHOTO_BYTES }), handle("The photo could not be saved", async (req, res) => {
+    const id = documentId(req.params.id);
+    const isJpeg = Buffer.isBuffer(req.body) && req.body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+    if (!isJpeg) throw new BadRequest("The photo must be a JPEG picture.");
+    if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    res.json(publicPlace(await guide.savePhoto(id, req.body, "own")));
+  }));
 
-    const { review, error } = parseReview(req.body);
-    if (error) return res.status(400).json({ error });
-    try {
-      await reviews.save(req.params.placeId, review);
-      res.json(review);
-    } catch (err) {
-      console.error("Saving a review failed:", err);
-      res.status(500).json({ error: "The review could not be saved. Please try again." });
-    }
+  app.delete("/api/suggestions/:id", editorOnly, handle("The suggestion could not be removed", async (req, res) => {
+    await guide.dismissSuggestion(documentId(req.params.id));
+    res.json({});
+  }));
+
+  // Bodies that are too large or not JSON.
+  app.use("/api", (err, req, res, next) => {
+    if (!err.status || err.status >= 500) return next(err);
+    res.status(err.status).json({ error: err.status === 413 ? "That is too large to save." : "The request could not be read." });
   });
 
   return app;

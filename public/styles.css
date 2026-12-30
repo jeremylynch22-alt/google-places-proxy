@@ -1,3 +1,32 @@
+/* Fonts under the SIL Open Font License, see fonts/ */
+@font-face {
+  font-family: "Barlow";
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/barlow-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/barlow-latin-600-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Barlow";
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/barlow-latin-700-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Passion One";
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/passion-one-latin-700-normal.woff2") format("woff2");
+}
+
 :root {
   --red: #C93D1B;
   --yellow: #F5AE2E;
@@ -164,7 +193,6 @@ main {
 }
 
 #map {
-  display: none;
   height: min(70vh, 640px);
   margin-top: 24px;
   border: 3px solid var(--brown);
@@ -211,19 +239,9 @@ main {
   background: #E4C998;
 }
 
-.photo.placeholder {
+.photo.drawing {
   object-fit: contain;
   padding: 6%;
-}
-
-.photo-credit {
-  font-size: 13px;
-  color: var(--soft-brown);
-  overflow-wrap: anywhere;
-}
-
-.photo-credit a {
-  color: inherit;
 }
 
 .card {
@@ -353,19 +371,9 @@ main {
   font-size: 15px;
 }
 
-.row .photo-credit {
-  color: var(--brown);
-  font-size: 13px;
-}
-
-.google-score {
-  text-align: right;
-  font-size: 13px;
-}
-
-.google-score strong {
-  display: block;
-  font: 700 28px/1 var(--display);
+.row .maps-link {
+  padding: 12px 0;
+  font-size: 15px;
 }
 
 /* Messages and paging */
@@ -397,6 +405,133 @@ footer {
   background: var(--brown);
   color: var(--cream);
   font-size: 15px;
+}
+
+footer p {
+  margin: 0;
+}
+
+footer a {
+  color: inherit;
+}
+
+footer nav a {
+  display: inline-block;
+  margin-right: 16px;
+  padding: 12px 0;
+}
+
+/* Suggest a restaurant */
+
+.suggest {
+  max-width: 720px;
+  margin: 72px auto 0;
+  padding: clamp(20px, 4vw, 36px);
+  border-radius: 18px;
+  background: var(--red);
+  color: var(--cream);
+}
+
+.suggest h2 {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.suggest p {
+  margin: 10px 0 18px;
+}
+
+.suggest a {
+  color: inherit;
+}
+
+.suggest :focus-visible {
+  outline-color: var(--cream);
+}
+
+.suggest label {
+  display: block;
+  font-weight: 600;
+}
+
+.suggest input, .suggest textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 4px 0 14px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--brown);
+  font: inherit;
+  resize: vertical;
+}
+
+.suggest .trap {
+  position: absolute;
+  left: -9999px;
+}
+
+.suggest button {
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 10px;
+  background: var(--yellow);
+  color: var(--brown);
+  font-weight: 700;
+}
+
+.suggest #suggestStatus {
+  margin: 14px 0 0;
+  font-weight: 600;
+}
+
+.suggest #suggestStatus:empty {
+  display: none;
+}
+
+/* Map */
+
+
+.map-score {
+  margin: 0;
+  padding: 0;
+  zoom: 0.55;
+}
+
+#map.picking .maplibregl-marker, #map.picking .maplibregl-popup {
+  pointer-events: none; /* so a tap reaches the map */
+}
+
+.map-popup .maplibregl-popup-content {
+  padding: 16px 40px 16px 16px;
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--brown);
+  font: 15px/1.4 Barlow, Arial, sans-serif;
+}
+
+.map-popup .maplibregl-popup-close-button {
+  width: 36px;
+  height: 36px;
+  font-size: 22px;
+}
+
+.map-popup h3 {
+  margin: 0;
+  color: var(--red);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.map-popup p {
+  margin: 6px 0;
+}
+
+.map-popup .watch {
+  margin-top: 10px;
 }
 
 /* Video review */
@@ -474,6 +609,74 @@ footer {
   border: 1px solid var(--soft-brown);
   border-radius: 8px;
   font-weight: 400;
+}
+
+.edit-form input[type="checkbox"] {
+  display: inline-block;
+  width: 22px;
+  min-height: 22px;
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+}
+
+.edit-form input[type="file"] {
+  padding: 8px 10px;
+}
+
+.edit-form .position {
+  display: flex;
+  gap: 8px;
+}
+
+.edit-form .position input {
+  min-width: 0;
+  flex: 1;
+}
+
+.edit-form .position button {
+  height: 44px;
+  margin-top: 4px;
+}
+
+.edit-form .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.edit-form button.quiet, button.quiet {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 2px solid var(--brown);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--brown);
+  font-weight: 700;
+}
+
+.edit-tools {
+  margin-top: 24px;
+}
+
+.edit-tools h2 {
+  margin: 28px 0 8px;
+  font-size: 32px;
+  line-height: 1;
+}
+
+.edit-tools form.edit-form {
+  max-width: 640px;
+}
+
+.hidden-place {
+  opacity: 0.6;
+}
+
+.row > .quiet {
+  grid-column: 2 / -1;
+  justify-self: start;
+  margin-top: 8px;
 }
 
 .edit-form button {
