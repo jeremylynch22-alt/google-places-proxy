@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { createApp } = require("../app");
 const { createGuide } = require("../guide");
+const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
 const { youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
@@ -14,6 +15,21 @@ const BASE = [
 ];
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
 const STILL = Buffer.from([0xff, 0xd8, 0xff, 9]);
+
+
+// A complete JPEG file, though of nothing in particular.
+const segment = (marker, content) => {
+  const head = Buffer.from([0xff, marker, 0, 0]);
+  head.writeUInt16BE(content.length + 2, 2);
+  return Buffer.concat([head, Buffer.from(content)]);
+};
+function visitorJpeg({ width = 800, extra = [], end = [0xff, 0xd9] } = {}) {
+  return Buffer.concat([
+    Buffer.from([0xff, 0xd8]), ...extra, segment(0xdb, [1, 2]),
+    segment(0xc0, [8, 2, 88, width >> 8, width & 255, 1, 1, 0x11, 0]), segment(0xc4, [3]),
+    segment(0xda, [1, 1, 0, 0, 63, 0]), Buffer.from([5, 0xff, 0, 6, 0xff, 0xd0, 7]), Buffer.from(end),
+  ]);
+}
 
 async function start(t, { data, adminToken = "secret" } = {}) {
   const db = fakeDb(data);
@@ -88,6 +104,8 @@ test("only the right password can see or change anything private", async (t) => 
     ["/api/places", { method: "POST", body: BASE[0] }],
     ["/api/places/a", { method: "PUT", body: BASE[0] }],
     ["/api/photos/a", { method: "PUT", body: JPEG, headers: { "Content-Type": "image/jpeg" } }],
+    ["/api/photos/a", { method: "DELETE" }],
+    ["/api/suggestions/x/photo", {}],
     ["/api/suggestions/x", { method: "DELETE" }],
   ];
   for (const [path, options] of requests) {
@@ -186,7 +204,7 @@ test("the suggestion form resists spam and bad input", async (t) => {
   assert.equal(db.data.suggestions, undefined);
   assert.equal((await suggest({ name: "Tacos" })).status, 400);
   assert.equal((await suggest({ ...good, note: "x".repeat(501) })).status, 400);
-  assert.equal((await suggest({ ...good, note: "x".repeat(20_000) })).status, 413);
+  assert.equal((await suggest({ ...good, note: "x".repeat(1_000_000) })).status, 413);
   assert.equal((await call("/api/suggestions", { method: "POST" })).status, 400);
   for (let i = 0; i < 5; i++) assert.equal((await suggest(good)).status, 201);
   assert.equal((await suggest(good)).status, 429);
@@ -194,6 +212,73 @@ test("the suggestion form resists spam and bad input", async (t) => {
   assert.doesNotMatch(JSON.stringify(db.data), /1\.1\.1\.1/);
   for (let i = 0; i < 300; i++) db.data.suggestions[`old-${i}`] = good;
   assert.equal((await suggest(good, "3.3.3.3")).status, 503);
+});
+
+test("a visitor's photo shows only after Jerberto approves it", async (t) => {
+  const { call, places, db, save } = await start(t);
+  const send = (body) => call("/api/suggestions", { method: "POST", body: { photo: visitorJpeg().toString("base64"), photoRights: true, ...body } });
+  const editor = async () => (await call("/api/editor", { token: "secret" })).json();
+  const place = async (id) => (await places()).find((candidate) => candidate.id === id);
+
+  assert.equal((await send({ placeId: "a", name: "ignored" })).status, 201);
+  assert.equal((await place("a")).photo, null);
+  const [waiting] = (await editor()).suggestions;
+  assert.deepEqual([waiting.name, waiting.placeId, waiting.photo], ["Alpha Tacos", "a", true]);
+  const preview = await call(`/api/suggestions/${waiting.id}/photo`, { token: "secret" });
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), visitorJpeg());
+
+  await save("a", { videoUrl: "https://youtu.be/first-video" });
+  const approved = await (await save("a", { videoUrl: "https://youtu.be/first-video", suggestion: waiting.id, usePhoto: true })).json();
+  assert.equal(approved.visitorPhoto, true);
+  assert.deepEqual(Buffer.from(await (await call(approved.photo)).arrayBuffer()), visitorJpeg());
+  assert.match(db.data.photos.a.date, /^\d{4}-\d\d-\d\d$/);
+  assert.deepEqual([db.data.suggestions, db.data.suggestionPhotos], [{}, {}]);
+  assert.equal((await save("a", { suggestion: waiting.id, usePhoto: true })).status, 409);
+
+  // Taking it down brings back the video's picture.
+  await save("a", { videoUrl: "https://youtu.be/first-video", jerbertoRating: 4 });
+  assert.equal((await place("a")).photo, approved.photo);
+  const removed = await (await call("/api/photos/a", { method: "DELETE", token: "secret" })).json();
+  assert.equal(removed.visitorPhoto, undefined);
+  assert.deepEqual(Buffer.from(await (await call(removed.photo)).arrayBuffer()), STILL);
+
+  // A new restaurant can be added without its photo, and dismissing deletes both.
+  await send({ name: "Tacos Nuevos", area: "Vista" });
+  await send({ name: "Spam", area: "Vista" });
+  const [first, second] = (await editor()).suggestions;
+  const { id, ...details } = { ...BASE[0], name: "Tacos Nuevos", suggestion: first.id };
+  assert.equal((await (await call("/api/places", { method: "POST", token: "secret", body: details })).json()).photo, null);
+  await call(`/api/suggestions/${second.id}`, { method: "DELETE", token: "secret" });
+  assert.deepEqual([db.data.suggestions, db.data.suggestionPhotos], [{}, {}]);
+});
+
+test("visitor photos need permission, a real picture and room", async (t) => {
+  const { call, db, save } = await start(t);
+  let visitors = 0;
+  const send = (body) => call("/api/suggestions", {
+    method: "POST", headers: { "CF-Connecting-IP": `v${++visitors}` },
+    body: { placeId: "a", photo: visitorJpeg().toString("base64"), photoRights: true, ...body },
+  });
+  await save("b", { hidden: true });
+  const bad = [
+    { photoRights: undefined }, { photoRights: "true" }, { photo: undefined }, { photo: 5 }, { photo: "<svg>" }, { placeId: "nope" }, { placeId: "b" },
+    { photo: JPEG.toString("base64") }, { photo: visitorJpeg({ width: 1001 }).toString("base64") },
+    { photo: visitorJpeg({ extra: Array(10).fill(segment(0xdb, Buffer.alloc(65_000))) }).toString("base64") },
+  ];
+  for (const body of bad) assert.equal((await send(body)).status, 400, JSON.stringify(body).slice(0, 80));
+  assert.equal((await send({ photo: "x".repeat(1_000_000) })).status, 413);
+  assert.equal(db.data.suggestionPhotos, undefined);
+  db.data.suggestionPhotos = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`old-${i}`, {}]));
+  assert.equal((await send()).status, 503);
+  assert.equal((await send({ placeId: undefined, photo: undefined, name: "Tacos", area: "Vista" })).status, 201); // no photo, so still welcome
+});
+
+test("cleaning a photo removes everything but the picture", () => {
+  const hidden = [segment(0xe1, Buffer.from("Exif GPS")), segment(0xfe, Buffer.from("comment GPS")), segment(0xe2, Buffer.from("GPS"))];
+  const dirty = Buffer.concat([visitorJpeg({ extra: hidden }), Buffer.from("GPS after the end")]);
+  assert.deepEqual(cleanJpeg(dirty, 1000), visitorJpeg());
+  assert.equal(cleanJpeg(visitorJpeg({ end: [] }), 1000), null);
+  for (let length = 0; length < visitorJpeg().length; length++) assert.equal(cleanJpeg(visitorJpeg().subarray(0, length), 1000), null);
 });
 
 test("recovers after the database was away", async (t) => {

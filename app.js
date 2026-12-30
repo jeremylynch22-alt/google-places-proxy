@@ -2,11 +2,15 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const express = require("express");
 const regionToZips = require("./regionToZips");
+const { cleanJpeg } = require("./jpeg");
 const { createLimiter } = require("./limiter");
 const { videoStill, youtubeId } = require("./youtube");
 
 const COUNTY = { south: 32.5, north: 33.6, west: -117.7, east: -116.0 };
 const MAX_PHOTO_BYTES = 900_000; // a Firestore document holds up to 1 MiB
+
+const MAX_VISITOR_PHOTO_BYTES = 600_000; // every restaurant could have one within Firestore's free 1 GiB
+const MAX_VISITOR_PHOTO_SIDE = 1000; // pixels; the page makes photos this small before sending them
 
 class BadRequest extends Error {}
 
@@ -43,6 +47,17 @@ function parsePlace(body) {
   return { ...place, region, lat, lng, jerbertoRating, videoUrl, hidden };
 }
 
+// The page sends a small JPEG, but anyone can send this server anything.
+function visitorPhoto({ photo, photoRights }) {
+  if (photo === undefined || photo === null) return null;
+  if (photoRights !== true) throw new BadRequest("Please confirm that the photo is yours and that we may use it.");
+  const file = typeof photo === "string" ? Buffer.from(photo, "base64") : Buffer.alloc(0);
+  if (file.length > MAX_VISITOR_PHOTO_BYTES) throw new BadRequest("That photo is too large.");
+  const jpeg = cleanJpeg(file, MAX_VISITOR_PHOTO_SIDE);
+  if (!jpeg) throw new BadRequest("That photo can't be used. Please try another one.");
+  return jpeg;
+}
+
 function documentId(value) {
   if (typeof value !== "string" || !/^[\w-]{1,300}$/.test(value) || /^__.*__$/.test(value)) throw new BadRequest("Invalid ID.");
   return value;
@@ -60,6 +75,7 @@ function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, vide
     youtubeId: videoUrl && youtubeId(videoUrl),
     photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
     ...(photoFrom === "own" && { ownPhoto: true }),
+    ...(photoFrom === "visitor" && { visitorPhoto: true }),
     ...(hidden && { hidden }),
   };
 }
@@ -96,6 +112,31 @@ function createApp({ guide, adminToken, fetch }) {
 
   app.get("/", (req, res) => res.redirect("/demo.html"));
   app.use(express.static(path.join(__dirname, "public")));
+
+  // Before the smaller limit below, because a suggestion can hold a photo.
+  const tooManySuggestions = (res) => res.status(429).json({ error: "That's a lot of suggestions. Please try again in an hour." });
+  const roomForSuggestion = (req, res, next) => (suggestionLimit.isFull(visitor(req)) ? tooManySuggestions(res) : next());
+  app.post("/api/suggestions", roomForSuggestion, express.json({ limit: "900kb" }), handle("Your suggestion could not be sent", async (req, res) => {
+    const body = req.body || {};
+    if (body.website) return res.status(201).json({}); // people can't see this field, so a program filled it in
+    const listed = body.placeId ? await guide.get(documentId(body.placeId)) : null;
+    if (body.placeId && (!listed || listed.hidden)) throw new BadRequest("That restaurant is not in the guide.");
+    const suggestion = {
+      name: listed?.name ?? text(body.name, "The restaurant's name", { max: 100, required: true }),
+      area: listed?.address ?? text(body.area, "The address or area", { max: 200, required: true }),
+      note: text(body.note, "The note", { max: 500 }),
+      ...(listed && { placeId: listed.id }),
+    };
+    const jpeg = visitorPhoto(body);
+    if (listed && !jpeg) throw new BadRequest("That restaurant is already on the list. You can add a photo of it.");
+    if (suggestionLimit.isFull(visitor(req))) return tooManySuggestions(res); // others may have arrived meanwhile
+    suggestionLimit.add(visitor(req));
+    if (!(await guide.suggest(suggestion, jpeg))) {
+      return res.status(503).json({ error: `Jerberto has a full plate of ${jpeg ? "photos" : "suggestions"}. Please try again later.` });
+    }
+    res.status(201).json({});
+  }));
+
   app.use(express.json({ limit: "10kb" }));
 
   app.get("/api/places", handle("The restaurants could not be loaded", async (req, res) => {
@@ -109,23 +150,6 @@ function createApp({ guide, adminToken, fetch }) {
     res.set("Cache-Control", "public, max-age=31536000, immutable").type("jpeg").send(jpeg);
   }));
 
-  app.post("/api/suggestions", handle("Your suggestion could not be sent", async (req, res) => {
-    const suggestion = {
-      name: text(req.body?.name, "The restaurant's name", { max: 100, required: true }),
-      area: text(req.body?.area, "The address or area", { max: 200, required: true }),
-      note: text(req.body?.note, "The note", { max: 500 }),
-    };
-    if (req.body.website) return res.status(201).json({}); // people can't see this field, so a program filled it in
-    if (suggestionLimit.isFull(visitor(req))) {
-      return res.status(429).json({ error: "That's a lot of suggestions. Please try again in an hour." });
-    }
-    suggestionLimit.add(visitor(req));
-    if (!(await guide.suggest(suggestion))) {
-      return res.status(503).json({ error: "Jerberto has a full plate of suggestions. Please try again later." });
-    }
-    res.status(201).json({});
-  }));
-
   // Everything the editing page needs, including what visitors don't see.
   app.get("/api/editor", editorOnly, handle("The editing page could not be loaded", async (req, res) => {
     const [places, oldReviews, suggestions] = await Promise.all([
@@ -134,19 +158,22 @@ function createApp({ guide, adminToken, fetch }) {
     res.json({ places: places.map(publicPlace), oldReviews, suggestions });
   }));
 
-  async function savePlace(id, req, res) {
-    let place = await guide.save(id, parsePlace(req.body), {
-      oldReview: req.body.oldReview && documentId(req.body.oldReview),
-      suggestion: req.body.suggestion && documentId(req.body.suggestion),
-    });
-    // Without a photo of Jerberto's own, show a picture from the video.
+  // Without a photo from Jerberto or a visitor, show a picture from the video.
+  async function withStill(place) {
     const video = place.videoUrl && youtubeId(place.videoUrl);
-    if (place.photoFrom !== "own" && place.photoFrom !== video) {
-      const still = video && (await videoStill(video, fetch));
-      if (still) place = await guide.savePhoto(id, still, video);
-      else if (place.photo) place = await guide.removePhoto(id);
-    }
-    res.json(publicPlace(place));
+    if (["own", "visitor", video].includes(place.photoFrom)) return place;
+    const still = video && (await videoStill(video, fetch));
+    if (still) return guide.savePhoto(place.id, still, video);
+    return place.photo ? guide.removePhoto(place.id) : place;
+  }
+
+  async function savePlace(id, req, res) {
+    const details = parsePlace(req.body);
+    const oldReview = req.body.oldReview && documentId(req.body.oldReview);
+    const suggestion = req.body.suggestion && documentId(req.body.suggestion);
+    const photo = suggestion && req.body.usePhoto === true ? await guide.suggestedPhoto(suggestion) : null;
+    if (req.body.usePhoto === true && !photo) return res.status(409).json({ error: "That photo is no longer waiting. Reload the page." });
+    res.json(publicPlace(await withStill(await guide.save(id, details, { oldReview, suggestion, photo }))));
   }
 
   app.post("/api/places", editorOnly, handle("The restaurant could not be saved", (req, res) =>
@@ -164,6 +191,19 @@ function createApp({ guide, adminToken, fetch }) {
     if (!isJpeg) throw new BadRequest("The photo must be a JPEG picture.");
     if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
     res.json(publicPlace(await guide.savePhoto(id, req.body, "own")));
+  }));
+
+  app.delete("/api/photos/:id", editorOnly, handle("The photo could not be removed", async (req, res) => {
+    const id = documentId(req.params.id);
+    if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    res.json(publicPlace(await withStill(await guide.removePhoto(id))));
+  }));
+
+  // A photo waiting for Jerberto's approval.
+  app.get("/api/suggestions/:id/photo", editorOnly, handle("The photo could not be loaded", async (req, res) => {
+    const photo = await guide.suggestedPhoto(documentId(req.params.id));
+    if (!photo) return res.status(404).json({ error: "That photo is no longer waiting." });
+    res.type("jpeg").send(photo.jpeg);
   }));
 
   app.delete("/api/suggestions/:id", editorOnly, handle("The suggestion could not be removed", async (req, res) => {

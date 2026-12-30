@@ -1,13 +1,16 @@
 // The guide's restaurants: the list in data/restaurants.json, plus what Jerberto has entered.
 //   guide/{id}: a restaurant's details as last saved on the editing page
-//   photos/{id}: { jpeg }
-//   suggestions/{id}: { name, area, note, date }, sent by visitors
+//   photos/{id}: { jpeg }, and for a visitor's photo the date they sent it and agreed to the terms
+//   suggestions/{id}: { name, area, note, date }, sent by visitors. With placeId if it is about a
+//     restaurant in the guide, and photo: true if there is a picture in:
+//   suggestionPhotos/{same id}: { jpeg, date }, deleted once Jerberto has approved or dismissed it
 //   reviews/{Google place ID}: ratings from the earlier, Google-based site. Those get matchedTo
 //     once Jerberto has said which restaurant they belong to. Its oldest videos are in
 //     videos/{any id}: { place_id, video_url }.
 // One server runs at a time, so what it has read from guide/ stays valid until it saves something.
 
 const MAX_SUGGESTIONS = 300;
+const MAX_WAITING_PHOTOS = 50; // up to 30 MB
 const MAX_CACHED_PHOTOS = 200;
 
 function createGuide({ db, restaurants }) {
@@ -44,6 +47,11 @@ function createGuide({ db, restaurants }) {
     return get(id);
   }
 
+  function deleteSuggestion(batch, id) {
+    batch.delete(db.collection("suggestions").doc(id));
+    batch.delete(db.collection("suggestionPhotos").doc(id));
+  }
+
   return {
     get,
 
@@ -54,14 +62,19 @@ function createGuide({ db, restaurants }) {
     },
 
     // oldReview and suggestion are the ones this restaurant settles, if any.
-    save(id, place, { oldReview, suggestion } = {}) {
-      return update(id, place, (batch) => {
+    // photo is the suggestion's, if Jerberto approved it.
+    async save(id, place, { oldReview, suggestion, photo } = {}) {
+      const changes = photo ? { ...place, photo: Date.now(), photoFrom: "visitor" } : place;
+      const saved = await update(id, changes, (batch) => {
         if (oldReview) batch.set(db.collection("reviews").doc(oldReview), { matchedTo: id }, { merge: true });
-        if (suggestion) batch.delete(db.collection("suggestions").doc(suggestion));
+        if (suggestion) deleteSuggestion(batch, suggestion);
+        if (photo) batch.set(db.collection("photos").doc(id), photo);
       });
+      if (photo) photos.delete(id);
+      return saved;
     },
 
-    // photoFrom is "own", or the YouTube video the picture was taken from.
+    // photoFrom is "own", "visitor", or the YouTube video the picture was taken from.
     async savePhoto(id, jpeg, photoFrom) {
       const photo = Date.now(); // part of the picture's address, so browsers fetch a new one
       const place = await update(id, { photo, photoFrom }, (batch) => batch.set(db.collection("photos").doc(id), { jpeg }));
@@ -107,16 +120,31 @@ function createGuide({ db, restaurants }) {
       return docs.map((doc) => ({ ...doc.data(), id: doc.id })).sort((a, b) => a.date.localeCompare(b.date));
     },
 
+    async suggestedPhoto(id) {
+      const doc = await db.collection("suggestionPhotos").doc(id).get();
+      if (!doc.exists) return null;
+      const { jpeg, date } = doc.data();
+      return { jpeg: Buffer.from(jpeg), date };
+    },
+
     // Returns false when too many are waiting.
-    async suggest(suggestion) {
-      const waiting = await db.collection("suggestions").count().get();
-      if (waiting.data().count >= MAX_SUGGESTIONS) return false;
-      await db.collection("suggestions").doc().set({ ...suggestion, date: new Date().toISOString().slice(0, 10) });
+    async suggest(suggestion, jpeg) {
+      const isFull = async (name, max) => (await db.collection(name).count().get()).data().count >= max;
+      if (await isFull("suggestions", MAX_SUGGESTIONS)) return false;
+      if (jpeg && (await isFull("suggestionPhotos", MAX_WAITING_PHOTOS))) return false;
+      const date = new Date().toISOString().slice(0, 10);
+      const doc = db.collection("suggestions").doc();
+      const batch = db.batch();
+      batch.set(doc, { ...suggestion, ...(jpeg && { photo: true }), date });
+      if (jpeg) batch.set(db.collection("suggestionPhotos").doc(doc.id), { jpeg, date });
+      await batch.commit();
       return true;
     },
 
     async dismissSuggestion(id) {
-      await db.collection("suggestions").doc(id).delete();
+      const batch = db.batch();
+      deleteSuggestion(batch, id);
+      await batch.commit();
     },
   };
 }

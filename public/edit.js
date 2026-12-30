@@ -1,7 +1,6 @@
 // The editing page, demo.html?edit=1. Runs after script.js and uses its functions.
 // Forms are kept while the list is redrawn, so nothing typed gets lost.
 
-const PHOTO_SIZE = 1000; // pixels, longest side
 let password = "";
 const openForms = new Map(); // place ID -> form
 
@@ -62,29 +61,20 @@ function showTools({ oldReviews, suggestions }) {
   tools.replaceChildren(addButton, newPlace);
 
   if (suggestions.length) {
-    const section = element("section", {}, element("h2", { textContent: "Suggestions from visitors" }));
+    const section = element("section", {}, element("h2", { textContent: "Suggestions and photos from visitors" }));
     suggestions.forEach((suggestion) => section.append(createSuggestion(suggestion)));
     tools.append(section);
   }
   if (oldReviews.length) {
-    const options = element("datalist", { id: "placeNames" });
-    tools.addEventListener("focusin", () => {
-      options.replaceChildren(...places.map((place) => element("option", { value: placeLabel(place) })));
-    });
     const section = element(
       "section",
       {},
       element("h2", { textContent: "Match your earlier ratings" }),
-      element("p", { textContent: "These were saved with the Google version of the site. Choose the restaurant each one belongs to, and its rating and video move over." }),
-      options
+      element("p", { textContent: "These were saved with the Google version of the site. Choose the restaurant each one belongs to, and its rating and video move over." })
     );
     oldReviews.forEach((review) => section.append(createMatch(review)));
     tools.append(section);
   }
-}
-
-function placeLabel({ name, address }) {
-  return address ? `${name}, ${address}` : name;
 }
 
 // Removes a finished item, and its section with the last one.
@@ -94,8 +84,31 @@ function finish(item) {
   if (section !== tools && !section.querySelector(".edit-form")) section.remove();
 }
 
+function createPlaceChoice(value = "") {
+  const choice = element("input", { placeholder: "Start typing its name", value });
+  choice.setAttribute("list", "placeNames");
+  return choice;
+}
+
+function chosenPlace(choice) {
+  const place = places.find((candidate) => placeLabel(candidate) === choice.value);
+  if (!place) throw new Error("Choose a restaurant from the list that opens as you type.");
+  return place;
+}
+
+// A photo nobody but Jerberto can see yet, so it needs the password.
+async function showWaitingPhoto(id, image, message) {
+  try {
+    const response = await fetch(`/api/suggestions/${encodeURIComponent(id)}/photo`, { headers: { Authorization: `Bearer ${password}` } });
+    if (!response.ok) throw new Error();
+    image.src = URL.createObjectURL(await response.blob());
+  } catch {
+    message.textContent = "The photo could not be loaded. Reload the page to try again.";
+  }
+}
+
 function createSuggestion(suggestion) {
-  const { id, name, area, note, date } = suggestion;
+  const { id, name, area, note, date, photo, placeId } = suggestion;
   const message = element("p");
   message.setAttribute("role", "status");
   const item = element(
@@ -108,11 +121,32 @@ function createSuggestion(suggestion) {
     element("p", {}, mapsLink({ name, address: area }, "maps-link", "Look it up on Google Maps"))
   );
   const actions = element("div", { className: "actions" });
-  actions.append(
-    quietButton("Add it", () => {
+  if (photo) {
+    const image = element("img", { className: "waiting-photo", alt: "Photo from a visitor" });
+    showWaitingPhoto(id, image, message);
+    const listed = places.find((place) => place.id === placeId);
+    const choice = createPlaceChoice(listed && placeLabel(listed));
+    let replacing = null; // the restaurant whose own photo Jerberto was warned about
+    item.append(image, element("label", {}, listed ? "Restaurant" : "Already on the list? Choose it here", choice));
+    actions.append(quietButton("Use this photo", () => attempt(item, message, "Saving...", async () => {
+      const place = chosenPlace(choice);
+      if (place.ownPhoto && replacing !== place.id) {
+        replacing = place.id;
+        return `This replaces your own photo of ${place.name}. Press “Use this photo” again to do that.`;
+      }
+      replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", { ...place, suggestion: id, usePhoto: true }));
+      finish(item);
+    })));
+  }
+  if (!placeId) {
+    actions.append(quietButton(photo ? "Add as a new restaurant" : "Add it", () => {
       actions.hidden = true;
-      item.append(createPlaceForm({ name, address: area }, { extra: { suggestion: id }, onClose: () => (actions.hidden = false), onSaved: () => finish(item) }));
-    }),
+      item.append(createPlaceForm({ name, address: area }, {
+        extra: { suggestion: id }, visitorPhoto: photo, onClose: () => (actions.hidden = false), onSaved: () => finish(item),
+      }));
+    }));
+  }
+  actions.append(
     quietButton("Dismiss", () => attempt(item, message, "Removing...", async () => {
       await api(`/api/suggestions/${encodeURIComponent(id)}`, "DELETE");
       finish(item);
@@ -126,8 +160,7 @@ function createMatch(review) {
   const { id, name, jerbertoRating, videoUrl } = review;
   const message = element("p");
   message.setAttribute("role", "status");
-  const choice = element("input", { placeholder: "Start typing its name" });
-  choice.setAttribute("list", "placeNames");
+  const choice = createPlaceChoice();
   const maps = `https://www.google.com/maps/search/?${new URLSearchParams({ api: 1, query: name || "restaurant", query_place_id: id })}`;
   const links = element("p", {}, element("a", { href: maps, target: "_blank", rel: "noopener", textContent: "See which place this is" }));
   if (videoUrl) links.append(" · ", element("a", { href: videoUrl, target: "_blank", rel: "noopener", textContent: "Your video" }));
@@ -140,20 +173,14 @@ function createMatch(review) {
   );
   const actions = element("div", { className: "actions" });
   actions.append(
-    quietButton("Match", () => {
-      const place = places.find((candidate) => placeLabel(candidate) === choice.value);
-      if (!place) {
-        message.textContent = "Choose a restaurant from the list that opens as you type.";
-        return;
-      }
-      attempt(item, message, "Saving...", async () => {
-        // Anything already entered for this restaurant is newer, so it stays.
-        replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", {
-          ...place, jerbertoRating: place.jerbertoRating ?? jerbertoRating, videoUrl: place.videoUrl ?? videoUrl, oldReview: id,
-        }));
-        finish(item);
-      });
-    }),
+    quietButton("Match", () => attempt(item, message, "Saving...", async () => {
+      const place = chosenPlace(choice);
+      // Anything already entered for this restaurant is newer, so it stays.
+      replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", {
+        ...place, jerbertoRating: place.jerbertoRating ?? jerbertoRating, videoUrl: place.videoUrl ?? videoUrl, oldReview: id,
+      }));
+      finish(item);
+    })),
     quietButton("It isn’t on the list", () => {
       actions.hidden = true;
       item.append(createPlaceForm({ name: name || "", jerbertoRating, videoUrl }, { extra: { oldReview: id }, onClose: () => (actions.hidden = false), onSaved: () => finish(item) }));
@@ -183,20 +210,6 @@ function addControls(place, holder) {
   }));
 }
 
-// A smaller JPEG, which also leaves out the location a phone stores in its photos.
-async function shrinkPhoto(file) {
-  const picture = await createImageBitmap(file).catch(() => {
-    throw new Error("That photo can't be opened here. Try a JPEG or PNG.");
-  });
-  const scale = Math.min(1, PHOTO_SIZE / Math.max(picture.width, picture.height));
-  const canvas = element("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#FFF6E8"; // behind transparent pictures
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
-}
-
 function parsePosition(text) {
   if (!text.trim()) return { lat: null, lng: null };
   const match = /^\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)\s*$/.exec(text);
@@ -204,8 +217,9 @@ function parsePosition(text) {
   return { lat: Number(match[1]), lng: Number(match[2]) };
 }
 
-// For a new restaurant, start has no id. extra goes along with the save.
-function createPlaceForm(start, { extra = {}, onClose, onSaved = onClose }) {
+// For a new restaurant, start has no id. extra goes along with the first save.
+// visitorPhoto: the suggestion in extra has a photo that can be used.
+function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onSaved = onClose }) {
   let place = start || {};
   const name = element("input", { required: true, maxLength: 100, value: place.name || "" });
   const address = element("input", { maxLength: 200, value: place.address || "" });
@@ -216,6 +230,8 @@ function createPlaceForm(start, { extra = {}, onClose, onSaved = onClose }) {
   const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
   const video = element("input", { type: "url", placeholder: "https://", maxLength: 500, value: place.videoUrl || "" });
   const photo = element("input", { type: "file", accept: "image/*" });
+  const usePhoto = element("input", { type: "checkbox", checked: true });
+  const removePhoto = element("input", { type: "checkbox" });
   const hidden = element("input", { type: "checkbox", checked: Boolean(place.hidden) });
   const message = element("p");
   message.setAttribute("role", "status");
@@ -231,7 +247,9 @@ function createPlaceForm(start, { extra = {}, onClose, onSaved = onClose }) {
     element("div", { className: "position" }, position, quietButton("Pick on the map", () => pick(form, position, message))),
     element("label", {}, "Jerberto’s Rating (0 to 5)", rating),
     element("label", {}, "Video link", video),
-    element("label", {}, place.ownPhoto ? "New photo (replaces yours)" : "Photo (without one, a YouTube video’s picture is used)", photo),
+    element("label", {}, place.ownPhoto ? "New photo (replaces yours)" : place.visitorPhoto ? "Your photo (replaces the visitor’s)" : "Photo (without one, a YouTube video’s picture is used)", photo),
+    ...(visitorPhoto ? [element("label", {}, usePhoto, "Use the visitor’s photo")] : []),
+    ...(place.ownPhoto || place.visitorPhoto ? [element("label", {}, removePhoto, `Remove ${place.ownPhoto ? "your" : "the visitor’s"} photo`)] : []),
     element("label", {}, hidden, "Hide from visitors, for example if it closed"),
     element("div", { className: "actions" }, element("button", { textContent: "Save" }), quietButton("Cancel", onClose)),
     message
@@ -248,12 +266,15 @@ function createPlaceForm(start, { extra = {}, onClose, onSaved = onClose }) {
         videoUrl: video.value.trim() || null,
         hidden: hidden.checked,
         ...extra,
+        ...(visitorPhoto && extra.suggestion && usePhoto.checked && { usePhoto: true }),
       };
       const jpeg = photo.files[0] && (await shrinkPhoto(photo.files[0]));
       // If only the photo fails, trying again must not add the restaurant twice.
       place = place.id
         ? await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", details)
         : await api("/api/places", "POST", details);
+      extra = {}; // settled, so trying again must not send it twice
+      if (!jpeg && removePhoto.checked) place = await api(`/api/photos/${encodeURIComponent(place.id)}`, "DELETE");
       if (jpeg) place = await api(`/api/photos/${encodeURIComponent(place.id)}`, "PUT", jpeg);
       onSaved();
       replacePlace(place);

@@ -2,6 +2,7 @@
 function fakeDb(data = {}) {
   let created = 0;
   const ref = (name, id) => ({
+    id,
     get: async () => snapshot(name, id),
     set: async (value, { merge } = {}) => {
       data[name] ??= {};
