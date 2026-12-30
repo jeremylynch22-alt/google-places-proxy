@@ -9,9 +9,6 @@ const { tilesForRegion, zipToRegion, COUNTY, TEXT_QUERY } = require("./searchTil
 const ENOUGH_PLACES = 10;
 const MAX_SEARCHES_PER_REQUEST = 3;
 
-// Each reviewed place is a billed lookup, because Google does not allow keeping its details.
-const REVIEWED_PER_REQUEST = 6;
-
 function encodeCursor(cursor) {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
@@ -48,7 +45,6 @@ function formatPlace(place, review) {
     rating: place.rating ?? null,
     location: place.location ? { lat: place.location.latitude, lng: place.location.longitude } : null,
     googleMapsUri: place.googleMapsUri || null,
-    region: zipToRegion[zipOf(place.formattedAddress)] || null,
     photo: photo
       ? {
           name: photo.name,
@@ -70,7 +66,19 @@ function parseReview(body) {
       return { error: "The video must be a link that starts with https://, or empty." };
     }
   }
-  return { review: { jerbertoRating, videoUrl } };
+  const review = { jerbertoRating, videoUrl };
+  // Typed by Jerberto. A name copied from Google may not be stored.
+  if (body.name !== undefined) {
+    if (body.name !== null && (typeof body.name !== "string" || !body.name.trim() || body.name.length > 100)) {
+      return { error: "The name must be 1 to 100 letters, or empty." };
+    }
+    review.name = body.name && body.name.trim();
+  }
+  if (body.region !== undefined) {
+    if (body.region !== null && !Object.hasOwn(regionToZips, body.region)) return { error: "Unknown region." };
+    review.region = body.region;
+  }
+  return { review };
 }
 
 function sameToken(given, expected) {
@@ -131,24 +139,11 @@ function createApp({ google, tiles, reviews, mapsBrowserKey, adminToken }) {
     }
   });
 
-  // The places Jerberto has reviewed, best first. Pass nextOffset back to get more.
+  // Every place Jerberto has reviewed, best first. Uses only what Jerberto entered, so it
+  // costs no Google lookups. Places reviewed before names were added have name null.
   app.get("/api/reviewed", async (req, res) => {
-    const offset = Number(req.query.offset || 0);
-    if (!Number.isSafeInteger(offset) || offset < 0) return res.status(400).json({ error: "Invalid offset" });
     try {
-      const all = await reviews.list();
-      const page = all.slice(offset, offset + REVIEWED_PER_REQUEST);
-      const lookups = await Promise.allSettled(page.map(({ id }) => google.getPlace(id)));
-      const failed = lookups.filter(({ status }) => status === "rejected");
-      // One place Google no longer knows should not hide the others.
-      for (const { reason } of failed) console.error("Reviewed place failed:", reason.message);
-      if (page.length && failed.length === page.length) throw new Error("no reviewed place could be loaded");
-      res.json({
-        places: lookups.flatMap(({ value }, i) =>
-          value && value.businessStatus !== "CLOSED_PERMANENTLY" ? [{ ...formatPlace(value, page[i]), id: page[i].id }] : []
-        ),
-        nextOffset: offset + page.length < all.length ? offset + page.length : null,
-      });
+      res.json({ places: await reviews.list() });
     } catch (err) {
       console.error("Reviewed places failed:", err);
       res.status(502).json({ error: "Jerberto's menu could not be loaded. Please try again." });

@@ -1,22 +1,22 @@
 // Each page of results is a billed Google search. Region and name searches start a new
 // one; the rating filter and the map only reuse what is already loaded.
-// Each reviewed place is a billed lookup too, so those load once per visit and every
-// filter reuses them.
+// Jerberto's menu shows what Jerberto typed, so it needs no Google lookups.
 
 const $ = (id) => document.getElementById(id);
+const MENU_SIZE = 9; // before "Show all"
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
 let places = [];
 let nextCursor = null;
 let reviewedPlaces = [];
-let nextReviewed = 0; // null once all are loaded
 let reviewedLoading = false;
+let showWholeMenu = false;
 let currentLoad = 0;
 let loading = false;
 let loadError = "";
 let map = null;
 let markers = [];
-const drafts = new Map(); // place ID -> { rating, video } typed but not saved yet
+const drafts = new Map(); // place ID -> { name, region, rating, video } typed but not saved yet
 
 function element(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -39,13 +39,9 @@ function mergePlaces(current, added) {
 
 async function loadReviewed() {
   reviewedLoading = true;
-  $("moreReviewed").hidden = true;
-  $("reviewedStatus").textContent = "";
   let failure = "";
   try {
-    const data = await requestJson(`/api/reviewed?offset=${nextReviewed}`);
-    reviewedPlaces = mergePlaces(reviewedPlaces, data.places);
-    nextReviewed = data.nextOffset;
+    reviewedPlaces = (await requestJson("/api/reviewed")).places;
   } catch (err) {
     failure = err.message;
   }
@@ -83,27 +79,55 @@ function isReviewed(place) {
   return place.jerbertoRating !== null || Boolean(place.videoUrl);
 }
 
+// Search results together with Jerberto's own list. A place in both keeps Google's
+// details and takes the name Jerberto typed.
+function allPlaces() {
+  const byId = new Map(places.map((place) => [place.id, place]));
+  const region = $("region").value;
+  const search = $("search").value.trim().toLowerCase();
+  for (const own of reviewedPlaces) {
+    const found = byId.get(own.id);
+    if (found) {
+      found.ownName = own.name;
+      found.region = own.region;
+      continue;
+    }
+    if (!own.name && !editMode) continue; // nothing to call it yet
+    if (region !== "All" && own.region !== region) continue;
+    if (!(own.name || "").toLowerCase().includes(search)) continue;
+    own.ownName = own.name;
+    byId.set(own.id, own);
+  }
+  return [...byId.values()];
+}
+
 function visiblePlaces() {
   const minimum = Number($("rating").value);
   const reviewedOnly = $("reviewedOnly").checked;
-  const region = $("region").value;
-  const name = $("search").value.trim().toLowerCase();
-  const menu = reviewedPlaces.filter(
-    (place) => (region === "All" || place.region === region) && place.name.toLowerCase().includes(name)
-  );
-  // A place in both lists is shown once, as the copy already on the menu.
-  const all = [...new Map([...places, ...menu].map((place) => [place.id, place])).values()];
-  return all.filter((place) => (!minimum || place.rating >= minimum) && (!reviewedOnly || isReviewed(place)));
+  return allPlaces().filter((place) => (!minimum || place.rating >= minimum) && (!reviewedOnly || isReviewed(place)));
+}
+
+function displayName(place) {
+  return place.ownName || place.name || "Name this place";
+}
+
+// Opens the exact place on Google Maps. These links are free.
+function mapsLink(place) {
+  const query = new URLSearchParams({ api: 1, query: place.ownName || place.name || "restaurant", query_place_id: place.id });
+  return place.googleMapsUri || `https://www.google.com/maps/search/?${query}`;
 }
 
 function render() {
   const shown = visiblePlaces();
   const reviewed = shown.filter(isReviewed).sort((a, b) => (b.jerbertoRating ?? -1) - (a.jerbertoRating ?? -1));
   const others = shown.filter((place) => !isReviewed(place));
-  $("reviewed").replaceChildren(...reviewed.map(createCard));
+  const whole = showWholeMenu || editMode || $("reviewedOnly").checked;
+  const menu = whole ? reviewed : reviewed.slice(0, MENU_SIZE);
+  $("reviewed").replaceChildren(...menu.map(createCard));
   $("others").replaceChildren(...others.map(createRow));
-  $("moreReviewed").hidden = reviewedLoading || nextReviewed === null;
-  $("reviewedSection").hidden = !reviewed.length && (reviewedLoading || nextReviewed === null);
+  $("moreReviewed").hidden = menu.length === reviewed.length;
+  $("moreReviewed").textContent = `Show all ${reviewed.length} on Jerberto’s menu`;
+  $("reviewedSection").hidden = !reviewed.length;
   $("othersSection").hidden = !others.length;
   $("loading").hidden = !loading;
   // Searching finds no reviewed places that Jerberto's menu doesn't have.
@@ -120,7 +144,7 @@ function render() {
 function createPhoto(place) {
   const placeholder = () => element("img", { className: "photo placeholder", src: "images/no-photo.webp", alt: "" });
   if (!place.photo) return placeholder();
-  const image = element("img", { className: "photo", alt: place.name, loading: "lazy" });
+  const image = element("img", { className: "photo", alt: displayName(place), loading: "lazy" });
   image.src = `/api/photo?name=${encodeURIComponent(place.photo.name)}`;
   image.addEventListener("error", () => {
     image.closest("article")?.querySelector(".photo-credit")?.remove(); // the drawing is not theirs
@@ -144,9 +168,7 @@ function createName(place) {
   return element(
     "h3",
     {},
-    place.googleMapsUri
-      ? element("a", { href: place.googleMapsUri, target: "_blank", rel: "noopener", textContent: place.name })
-      : place.name
+    element("a", { href: mapsLink(place), target: "_blank", rel: "noopener", textContent: displayName(place) })
   );
 }
 
@@ -155,7 +177,7 @@ function createCard(place) {
   const top = element(
     "div",
     { className: "card-top" },
-    element("div", {}, createName(place), element("p", { textContent: place.address }))
+    element("div", {}, createName(place), element("p", { textContent: place.address || place.region || "" }))
   );
   if (place.jerbertoRating !== null) {
     const score = element("div", { className: "score", textContent: place.jerbertoRating.toFixed(1) });
@@ -167,11 +189,13 @@ function createCard(place) {
   const bottom = element(
     "div",
     { className: "card-bottom" },
-    element("span", {}, "Google rating ", element("strong", { textContent: place.rating ?? "N/A" }))
+    place.rating == null
+      ? element("a", { className: "maps-link", href: mapsLink(place), target: "_blank", rel: "noopener", textContent: "See it on Google Maps" })
+      : element("span", {}, "Google rating ", element("strong", { textContent: place.rating }))
   );
   if (place.videoUrl) {
     const button = element("button", { type: "button", className: "watch", textContent: "Watch review" });
-    button.setAttribute("aria-label", `Watch review of ${place.name}`);
+    button.setAttribute("aria-label", `Watch review of ${displayName(place)}`);
     button.addEventListener("click", () => showVideo(place));
     bottom.append(button);
   }
@@ -202,7 +226,9 @@ function youtubeId(url) {
   return null;
 }
 
-function showVideo({ name, videoUrl }) {
+function showVideo(place) {
+  const { videoUrl } = place;
+  const name = displayName(place);
   const id = youtubeId(videoUrl);
   const player = id
     ? element("iframe", {
@@ -226,6 +252,13 @@ function showVideo({ name, videoUrl }) {
   dialog.showModal();
 }
 
+// Keeps the loaded lists in step with what was just saved.
+function saveOwn(place, { name, region, jerbertoRating, videoUrl }) {
+  Object.assign(place, { ownName: name, region, jerbertoRating, videoUrl });
+  reviewedPlaces = reviewedPlaces.filter((own) => own.id !== place.id);
+  if (jerbertoRating !== null || videoUrl) reviewedPlaces.push({ id: place.id, name, region, jerbertoRating, videoUrl });
+}
+
 function createEditForm(place) {
   // The list is redrawn when it changes, so put back anything typed but not saved.
   const draft = drafts.get(place.id);
@@ -233,17 +266,24 @@ function createEditForm(place) {
     type: "number", min: 0, max: 5, step: 0.1, value: draft?.rating ?? place.jerbertoRating ?? "",
   });
   const video = element("input", { type: "url", placeholder: "https://", value: draft?.video ?? place.videoUrl ?? "" });
+  // Not filled in from Google: only a name Jerberto types may be stored.
+  const name = element("input", { maxLength: 100, placeholder: "Type it yourself", value: draft?.name ?? place.ownName ?? "" });
+  const region = element("select", {}, element("option", { value: "", textContent: "Not set" }));
+  for (const { value } of $("region").options) if (value !== "All") region.append(element("option", { value, textContent: value }));
+  region.value = draft?.region ?? place.region ?? "";
   const message = element("p", { textContent: draft ? "Not saved yet." : "" });
   const form = element(
     "form",
     { className: "edit-form" },
+    element("label", {}, "Your name for this place", name),
+    element("label", {}, "Region", region),
     element("label", {}, "Jerberto's Rating (0 to 5)", rating),
     element("label", {}, "Video link", video),
     element("button", { textContent: "Save" }),
     message
   );
   form.addEventListener("input", () => {
-    drafts.set(place.id, { rating: rating.value, video: video.value });
+    drafts.set(place.id, { name: name.value, region: region.value, rating: rating.value, video: video.value });
     message.textContent = "Not saved yet.";
   });
   form.addEventListener("submit", async (event) => {
@@ -257,16 +297,18 @@ function createEditForm(place) {
         body: JSON.stringify({
           jerbertoRating: rating.value === "" ? null : Number(rating.value),
           videoUrl: video.value.trim() || null,
+          name: name.value.trim() || null,
+          region: region.value || null,
         }),
       });
-      Object.assign(place, saved);
+      saveOwn(place, saved);
       const summary = saved.jerbertoRating === null ? "no rating" : saved.jerbertoRating;
       // Anything typed while this was saving is still unsaved.
       if (drafts.get(place.id) === submitted) {
         drafts.delete(place.id);
-        message.textContent = `Saved ${summary} for ${place.name}.`;
+        message.textContent = `Saved ${summary} for ${displayName(place)}.${place.ownName ? "" : " Add a name to always show it on the menu."}`;
       } else {
-        message.textContent = `Saved ${summary} for ${place.name}. Your latest change is not saved yet.`;
+        message.textContent = `Saved ${summary} for ${displayName(place)}. Your latest change is not saved yet.`;
       }
     } catch (err) {
       message.textContent = err.message;
@@ -309,7 +351,7 @@ function renderMarkers(shown) {
   markers = shown
     .filter((place) => place.location)
     .map((place) => new google.maps.Marker({
-      position: place.location, map, title: place.name, icon: markerIcon(place), zIndex: place.jerbertoRating === null ? 1 : 2,
+      position: place.location, map, title: displayName(place), icon: markerIcon(place), zIndex: place.jerbertoRating === null ? 1 : 2,
     }));
 }
 
@@ -341,7 +383,10 @@ $("region").addEventListener("change", () => load({ reset: true }));
 $("search").addEventListener("change", () => load({ reset: true })); // fires on Enter, not on each letter
 $("rating").addEventListener("change", render);
 $("reviewedOnly").addEventListener("change", render);
-$("moreReviewed").addEventListener("click", loadReviewed);
+$("moreReviewed").addEventListener("click", () => {
+  showWholeMenu = true;
+  render();
+});
 $("loadMore").addEventListener("click", () => load({ reset: false }));
 $("toggleView").addEventListener("click", toggleMap);
 loadReviewed();

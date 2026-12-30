@@ -274,6 +274,11 @@ main {
   padding-top: 14px;
 }
 
+.maps-link {
+  color: inherit;
+  font-weight: 600;
+}
+
 .watch {
   display: inline-flex;
   align-items: center;
@@ -460,7 +465,7 @@ footer {
   font-weight: 600;
 }
 
-.edit-form input {
+.edit-form input, .edit-form select {
   display: block;
   width: 100%;
   min-height: 44px;

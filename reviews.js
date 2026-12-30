@@ -1,5 +1,5 @@
 // Jerberto's own ratings and videos, keyed by Google place ID.
-//   reviews/{placeId}: { jerbertoRating, videoUrl }
+//   reviews/{placeId}: { jerbertoRating, videoUrl, name, region }, all entered by Jerberto
 // The earlier version of the app kept videos in videos/{any id}: { place_id, video_url }.
 // Those still show, unless reviews/{placeId} has its own videoUrl.
 
@@ -35,12 +35,14 @@ function createReviews(db) {
       const byId = {};
       for (const doc of oldVideos.docs) {
         const { place_id, video_url } = doc.data();
-        if (place_id) byId[place_id] = { id: place_id, jerbertoRating: null, videoUrl: video_url || null };
+        if (place_id) byId[place_id] = { id: place_id, name: null, region: null, jerbertoRating: null, videoUrl: video_url || null };
       }
       for (const doc of docs.docs) {
-        const { jerbertoRating = null, videoUrl } = doc.data();
+        const { jerbertoRating = null, videoUrl, name = null, region = null } = doc.data();
         byId[doc.id] = {
           id: doc.id,
+          name,
+          region,
           jerbertoRating,
           videoUrl: videoUrl === undefined ? byId[doc.id]?.videoUrl || null : videoUrl,
         };
@@ -50,8 +52,8 @@ function createReviews(db) {
         .sort((a, b) => (b.jerbertoRating ?? -1) - (a.jerbertoRating ?? -1) || a.id.localeCompare(b.id));
     },
 
-    async save(placeId, { jerbertoRating, videoUrl }) {
-      await db.collection("reviews").doc(placeId).set({ jerbertoRating, videoUrl }, { merge: true });
+    async save(placeId, review) {
+      await db.collection("reviews").doc(placeId).set(review, { merge: true });
     },
   };
 }

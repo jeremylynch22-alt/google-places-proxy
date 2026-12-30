@@ -12,14 +12,8 @@ function fakeGoogle(places) {
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
     if (state.fail) return json({ error: { message: state.fail } }, 403);
     if (url.includes("/media")) return json({ photoUri: "https://photos.example/1.jpg" });
-    const fields = headers["X-Goog-FieldMask"];
-    const id = /\/places\/([\w-]+)$/.exec(url)?.[1];
-    if (id) {
-      state.calls.push({ id, fields });
-      const found = state.places.find((p) => p.id === id);
-      return found ? json(found) : json({ error: { message: "Not found" } }, 404);
-    }
     const request = JSON.parse(body);
+    const fields = headers["X-Goog-FieldMask"];
     state.calls.push({ ...request, fields });
     const matches = state.places.filter((p) => inside(p, request.locationRestriction.rectangle)).slice(0, 60);
     const start = Number(request.pageToken || 0);
