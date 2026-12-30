@@ -9,6 +9,7 @@ let nextCursor = null;
 let currentLoad = 0;
 let map = null;
 let markers = [];
+const drafts = new Map(); // place ID -> { rating, video } typed but not saved yet
 
 function element(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -134,9 +135,13 @@ function showVideo(url) {
 }
 
 function createEditForm(place) {
-  const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
-  const video = element("input", { type: "url", placeholder: "https://", value: place.videoUrl ?? "" });
-  const message = element("p");
+  // The list is redrawn when it changes, so put back anything typed but not saved.
+  const draft = drafts.get(place.id);
+  const rating = element("input", {
+    type: "number", min: 0, max: 5, step: 0.1, value: draft?.rating ?? place.jerbertoRating ?? "",
+  });
+  const video = element("input", { type: "url", placeholder: "https://", value: draft?.video ?? place.videoUrl ?? "" });
+  const message = element("p", { textContent: draft ? "Not saved yet." : "" });
   const form = element(
     "form",
     { className: "edit-form" },
@@ -145,8 +150,13 @@ function createEditForm(place) {
     element("button", { textContent: "Save" }),
     message
   );
+  form.addEventListener("input", () => {
+    drafts.set(place.id, { rating: rating.value, video: video.value });
+    message.textContent = "Not saved yet.";
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const submitted = drafts.get(place.id);
     message.textContent = "Saving...";
     try {
       const saved = await requestJson(`/api/reviews/${encodeURIComponent(place.id)}`, {
@@ -158,7 +168,14 @@ function createEditForm(place) {
         }),
       });
       Object.assign(place, saved);
-      message.textContent = "Saved.";
+      const summary = saved.jerbertoRating === null ? "no rating" : saved.jerbertoRating;
+      // Anything typed while this was saving is still unsaved.
+      if (drafts.get(place.id) === submitted) {
+        drafts.delete(place.id);
+        message.textContent = `Saved ${summary} for ${place.name}.`;
+      } else {
+        message.textContent = `Saved ${summary} for ${place.name}. Your latest change is not saved yet.`;
+      }
     } catch (err) {
       message.textContent = err.message;
     }
