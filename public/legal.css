@@ -1,0 +1,44 @@
+/* Terms and privacy pages */
+
+.legal-hero img {
+  display: block;
+  width: min(70vw, 300px);
+  height: auto;
+}
+
+.legal {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 44px);
+  border-radius: 18px;
+  background: var(--cream);
+  font-size: 18px;
+}
+
+.legal h1 {
+  margin: 0;
+  color: var(--red);
+  font-size: 48px;
+  line-height: 1;
+}
+
+.legal h2 {
+  margin: 32px 0 8px;
+  font-size: 30px;
+  line-height: 1.05;
+}
+
+.legal p, .legal li {
+  margin: 8px 0;
+}
+
+.legal a {
+  color: inherit;
+}
+
+footer a {
+  display: inline-block;
+  margin-right: 16px;
+  padding: 8px 0;
+  color: inherit;
+}
