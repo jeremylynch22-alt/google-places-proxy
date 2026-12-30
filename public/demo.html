@@ -7,9 +7,7 @@
   <meta name="theme-color" content="#C93D1B" />
   <link rel="icon" href="images/icon.png" />
   <link rel="apple-touch-icon" href="images/icon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Passion+One:wght@700&display=swap" />
+  <link rel="preload" href="fonts/passion-one-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -20,7 +18,7 @@
       <div class="hero-text">
         <h1><img src="images/logo-wordmark.webp" alt="Jerberto’s" width="1524" height="346" /></h1>
         <p class="tagline">San Diego’s Mexican food, rated by Jerberto</p>
-        <p>Every restaurant shows its Google rating. The ones Jerberto has eaten at get a score of their own.</p>
+        <p>The places Jerberto has eaten at get a score. The rest are still to try.</p>
       </div>
     </div>
   </header>
@@ -28,7 +26,7 @@
 
   <main>
     <div class="filters">
-      <input type="search" id="search" aria-label="Search by name" placeholder="Search by name, then Enter" />
+      <input type="search" id="search" aria-label="Search by name or city" placeholder="Search by name or city" />
 
       <select id="region" aria-label="Region">
         <option value="All">All regions</option>
@@ -40,34 +38,44 @@
         <option value="South">South</option>
       </select>
 
-      <select id="rating" aria-label="Lowest Google rating">
-        <option value="0">Any Google rating</option>
-        <option value="3.5">Google 3.5 and up</option>
-        <option value="4">Google 4.0 and up</option>
-        <option value="4.5">Google 4.5 and up</option>
-      </select>
-
       <label class="check"><input type="checkbox" id="reviewedOnly" /> Only places Jerberto rated</label>
     </div>
 
-    <div id="map"></div>
+    <div id="map" hidden></div>
     <div id="results">
       <section id="reviewedSection" hidden>
         <h2>Jerberto’s menu</h2>
         <div id="reviewed" class="cards"></div>
+        <button id="moreReviewed" class="more" type="button" hidden></button>
       </section>
       <section id="othersSection" hidden>
         <h2>Still to try</h2>
         <div id="others" class="rows"></div>
+        <button id="moreOthers" class="more" type="button">Show more restaurants</button>
       </section>
     </div>
 
-    <p id="loading" hidden>Loading restaurants...</p>
-    <p id="status" role="status"></p>
-    <button id="loadMore" type="button" hidden>Load more restaurants</button>
+    <p id="status" class="message" role="status">Loading restaurants...</p>
+
+    <section class="suggest" id="suggest">
+      <h2>Know a place we’re missing?</h2>
+      <p>Tell Jerberto about a restaurant or a new location. If it checks out, it goes on the list.</p>
+      <form id="suggestForm">
+        <label>Restaurant <input name="name" maxlength="100" required /></label>
+        <label>Address or area <input name="area" maxlength="200" required /></label>
+        <label>What should Jerberto try? (optional) <textarea name="note" maxlength="500" rows="3"></textarea></label>
+        <label class="trap" aria-hidden="true">Leave this empty <input name="website" tabindex="-1" autocomplete="off" /></label>
+        <p class="hint">Please don’t include personal details. See the <a href="privacy.html">privacy page</a>.</p>
+        <button>Send suggestion</button>
+        <p id="suggestStatus" role="status"></p>
+      </form>
+    </section>
   </main>
 
-  <footer>Restaurant details, Google ratings and photos from <span translate="no">Google Maps</span></footer>
+  <footer>
+    <p>Restaurant list from <a href="terms.html#credits">Overture Maps Foundation and County of San Diego permits</a>, edited by Jerberto.</p>
+    <nav aria-label="Legal"><a href="terms.html">Terms</a> <a href="privacy.html">Privacy</a></nav>
+  </footer>
 
   <script src="script.js" defer></script>
 </body>

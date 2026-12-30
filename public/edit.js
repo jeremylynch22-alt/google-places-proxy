@@ -1,0 +1,289 @@
+// The editing page, demo.html?edit=1. Runs after script.js and uses its functions.
+// Forms are kept while the list is redrawn, so nothing typed gets lost.
+
+const PHOTO_SIZE = 1000; // pixels, longest side
+let password = "";
+const openForms = new Map(); // place ID -> form
+
+const tools = element("section", { className: "edit-tools" });
+$("results").prepend(tools);
+
+function api(url, method, body) {
+  const isPhoto = body instanceof Blob;
+  return requestJson(url, {
+    method,
+    headers: { Authorization: `Bearer ${password}`, ...(body && { "Content-Type": isPhoto ? "image/jpeg" : "application/json" }) },
+    body: body && !isPhoto ? JSON.stringify(body) : body,
+  });
+}
+
+function quietButton(textContent, onClick) {
+  const button = element("button", { type: "button", className: "quiet", textContent });
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// Runs an action once at a time and shows how it went.
+async function attempt(form, message, working, action) {
+  const controls = [...form.querySelectorAll("button, input, select")];
+  controls.forEach((control) => (control.disabled = true));
+  message.textContent = working;
+  try {
+    message.textContent = (await action()) || "";
+  } catch (err) {
+    message.textContent = err.message;
+  }
+  controls.forEach((control) => (control.disabled = false));
+}
+
+function showLogin() {
+  const input = element("input", { type: "password", required: true, autocomplete: "current-password" });
+  const message = element("p");
+  message.setAttribute("role", "status");
+  const form = element("form", { className: "edit-form" }, element("label", {}, "Editing password", input), element("button", { textContent: "Start editing" }), message);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    password = input.value;
+    attempt(form, message, "Opening...", async () => {
+      const editor = await api("/api/editor", "GET");
+      addEditControls = addControls;
+      showTools(editor);
+      setPlaces(editor.places);
+    });
+  });
+  tools.replaceChildren(form);
+}
+
+function showTools({ oldReviews, suggestions }) {
+  const newPlace = element("div");
+  const addButton = quietButton("Add a restaurant", () => {
+    if (!newPlace.children.length) newPlace.append(createPlaceForm(null, { onClose: () => newPlace.replaceChildren() }));
+  });
+  tools.replaceChildren(addButton, newPlace);
+
+  if (suggestions.length) {
+    const section = element("section", {}, element("h2", { textContent: "Suggestions from visitors" }));
+    suggestions.forEach((suggestion) => section.append(createSuggestion(suggestion)));
+    tools.append(section);
+  }
+  if (oldReviews.length) {
+    const options = element("datalist", { id: "placeNames" });
+    tools.addEventListener("focusin", () => {
+      options.replaceChildren(...places.map((place) => element("option", { value: placeLabel(place) })));
+    });
+    const section = element(
+      "section",
+      {},
+      element("h2", { textContent: "Match your earlier ratings" }),
+      element("p", { textContent: "These were saved with the Google version of the site. Choose the restaurant each one belongs to, and its rating and video move over." }),
+      options
+    );
+    oldReviews.forEach((review) => section.append(createMatch(review)));
+    tools.append(section);
+  }
+}
+
+function placeLabel({ name, address }) {
+  return address ? `${name}, ${address}` : name;
+}
+
+// Removes a finished item, and its section with the last one.
+function finish(item) {
+  const section = item.closest("section");
+  item.remove();
+  if (section !== tools && !section.querySelector(".edit-form")) section.remove();
+}
+
+function createSuggestion(suggestion) {
+  const { id, name, area, note, date } = suggestion;
+  const message = element("p");
+  message.setAttribute("role", "status");
+  const item = element(
+    "div",
+    { className: "edit-form" },
+    element("strong", { textContent: name }),
+    element("p", { textContent: area }),
+    element("p", { textContent: note }),
+    element("p", { textContent: `Sent ${date}` }),
+    element("p", {}, mapsLink({ name, address: area }, "maps-link", "Look it up on Google Maps"))
+  );
+  const actions = element("div", { className: "actions" });
+  actions.append(
+    quietButton("Add it", () => {
+      actions.hidden = true;
+      item.append(createPlaceForm({ name, address: area }, { extra: { suggestion: id }, onClose: () => (actions.hidden = false), onSaved: () => finish(item) }));
+    }),
+    quietButton("Dismiss", () => attempt(item, message, "Removing...", async () => {
+      await api(`/api/suggestions/${encodeURIComponent(id)}`, "DELETE");
+      finish(item);
+    }))
+  );
+  item.append(actions, message);
+  return item;
+}
+
+function createMatch(review) {
+  const { id, name, jerbertoRating, videoUrl } = review;
+  const message = element("p");
+  message.setAttribute("role", "status");
+  const choice = element("input", { placeholder: "Start typing its name" });
+  choice.setAttribute("list", "placeNames");
+  const maps = `https://www.google.com/maps/search/?${new URLSearchParams({ api: 1, query: name || "restaurant", query_place_id: id })}`;
+  const links = element("p", {}, element("a", { href: maps, target: "_blank", rel: "noopener", textContent: "See which place this is" }));
+  if (videoUrl) links.append(" · ", element("a", { href: videoUrl, target: "_blank", rel: "noopener", textContent: "Your video" }));
+  const item = element(
+    "div",
+    { className: "edit-form" },
+    element("strong", { textContent: `${name ? `${name}: ` : ""}${jerbertoRating === null ? "Video, no rating" : `Rated ${jerbertoRating}`}` }),
+    links,
+    element("label", {}, "Restaurant", choice)
+  );
+  const actions = element("div", { className: "actions" });
+  actions.append(
+    quietButton("Match", () => {
+      const place = places.find((candidate) => placeLabel(candidate) === choice.value);
+      if (!place) {
+        message.textContent = "Choose a restaurant from the list that opens as you type.";
+        return;
+      }
+      attempt(item, message, "Saving...", async () => {
+        // Anything already entered for this restaurant is newer, so it stays.
+        replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", {
+          ...place, jerbertoRating: place.jerbertoRating ?? jerbertoRating, videoUrl: place.videoUrl ?? videoUrl, oldReview: id,
+        }));
+        finish(item);
+      });
+    }),
+    quietButton("It isn’t on the list", () => {
+      actions.hidden = true;
+      item.append(createPlaceForm({ name: name || "", jerbertoRating, videoUrl }, { extra: { oldReview: id }, onClose: () => (actions.hidden = false), onSaved: () => finish(item) }));
+    })
+  );
+  item.append(actions, message);
+  return item;
+}
+
+function replacePlace(saved) {
+  openForms.get(saved.id)?.remove();
+  openForms.delete(saved.id);
+  setPlaces([...places.filter(({ id }) => id !== saved.id), saved]);
+}
+
+function addControls(place, holder) {
+  if (place.hidden) holder.append(element("strong", { textContent: "Hidden from visitors" }));
+  const form = openForms.get(place.id);
+  if (form) return holder.append(form);
+  holder.append(quietButton("Edit", () => {
+    const close = () => {
+      openForms.delete(place.id);
+      render();
+    };
+    openForms.set(place.id, createPlaceForm(place, { onClose: close }));
+    render();
+  }));
+}
+
+// A smaller JPEG, which also leaves out the location a phone stores in its photos.
+async function shrinkPhoto(file) {
+  const picture = await createImageBitmap(file).catch(() => {
+    throw new Error("That photo can't be opened here. Try a JPEG or PNG.");
+  });
+  const scale = Math.min(1, PHOTO_SIZE / Math.max(picture.width, picture.height));
+  const canvas = element("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#FFF6E8"; // behind transparent pictures
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+}
+
+function parsePosition(text) {
+  if (!text.trim()) return { lat: null, lng: null };
+  const match = /^\s*(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)\s*$/.exec(text);
+  if (!match) throw new Error("The map position should look like 32.7157, -117.1611.");
+  return { lat: Number(match[1]), lng: Number(match[2]) };
+}
+
+// For a new restaurant, start has no id. extra goes along with the save.
+function createPlaceForm(start, { extra = {}, onClose, onSaved = onClose }) {
+  let place = start || {};
+  const name = element("input", { required: true, maxLength: 100, value: place.name || "" });
+  const address = element("input", { maxLength: 200, value: place.address || "" });
+  const region = element("select", { required: true }, element("option", { value: "", textContent: "Choose a region" }));
+  for (const { value } of $("region").options) if (value !== "All") region.append(element("option", { value, textContent: value }));
+  region.value = place.region || "";
+  const position = element("input", { placeholder: "Not on the map yet", value: place.lat != null ? `${place.lat}, ${place.lng}` : "" });
+  const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
+  const video = element("input", { type: "url", placeholder: "https://", maxLength: 500, value: place.videoUrl || "" });
+  const photo = element("input", { type: "file", accept: "image/*" });
+  const hidden = element("input", { type: "checkbox", checked: Boolean(place.hidden) });
+  const message = element("p");
+  message.setAttribute("role", "status");
+  const positionLabel = element("label", { textContent: "Map position" });
+  position.setAttribute("aria-label", "Map position");
+  const form = element(
+    "form",
+    { className: "edit-form" },
+    element("label", {}, "Name", name),
+    element("label", {}, "Address", address),
+    element("label", {}, "Region", region),
+    positionLabel,
+    element("div", { className: "position" }, position, quietButton("Pick on the map", () => pick(form, position, message))),
+    element("label", {}, "Jerberto’s Rating (0 to 5)", rating),
+    element("label", {}, "Video link", video),
+    element("label", {}, place.ownPhoto ? "New photo (replaces yours)" : "Photo (without one, a YouTube video’s picture is used)", photo),
+    element("label", {}, hidden, "Hide from visitors, for example if it closed"),
+    element("div", { className: "actions" }, element("button", { textContent: "Save" }), quietButton("Cancel", onClose)),
+    message
+  );
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    attempt(form, message, "Saving...", async () => {
+      const details = {
+        name: name.value,
+        address: address.value,
+        region: region.value,
+        ...parsePosition(position.value),
+        jerbertoRating: rating.value === "" ? null : Number(rating.value),
+        videoUrl: video.value.trim() || null,
+        hidden: hidden.checked,
+        ...extra,
+      };
+      const jpeg = photo.files[0] && (await shrinkPhoto(photo.files[0]));
+      // If only the photo fails, trying again must not add the restaurant twice.
+      place = place.id
+        ? await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", details)
+        : await api("/api/places", "POST", details);
+      if (jpeg) place = await api(`/api/photos/${encodeURIComponent(place.id)}`, "PUT", jpeg);
+      onSaved();
+      replacePlace(place);
+      $("status").textContent = `Saved ${place.name}.`;
+    });
+  });
+  return form;
+}
+
+async function pick(form, position, message) {
+  try {
+    await openMap();
+  } catch (err) {
+    message.textContent = err.message;
+    return;
+  }
+  $("status").textContent = "Tap the spot on the map.";
+  $("map").classList.add("picking");
+  pickPosition = ({ lat, lng }) => {
+    position.value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    stopPicking();
+    showMapView(false);
+    render();
+    form.scrollIntoView({ block: "center" });
+  };
+}
+function stopPicking() {
+  pickPosition = null;
+  $("map").classList.remove("picking");
+}
+$("toggleView").addEventListener("click", stopPicking);
+
+showLogin();
