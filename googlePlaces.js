@@ -1,21 +1,22 @@
 // Client for Google's Places API (New).
 // Google allows storing place IDs, but not names, addresses, ratings or photos,
-// so nothing returned by searchPlaces may be cached or saved.
+// so nothing returned by searchPlaces or getPlace may be cached or saved.
 
 const BASE_URL = "https://places.googleapis.com/v1";
 const PAGE_SIZE = 20;
 
 const PLACE_FIELDS = [
-  "places.id",
-  "places.displayName",
-  "places.formattedAddress",
-  "places.location",
-  "places.rating",
-  "places.photos",
-  "places.googleMapsUri",
-  "places.businessStatus",
-  "nextPageToken",
-].join(",");
+  "id",
+  "displayName",
+  "formattedAddress",
+  "location",
+  "rating",
+  "photos",
+  "googleMapsUri",
+  "businessStatus",
+];
+const DETAILS_FIELDS = PLACE_FIELDS.join(",");
+const SEARCH_FIELDS = [...PLACE_FIELDS.map((field) => `places.${field}`), "nextPageToken"].join(",");
 
 const PHOTO_NAME = /^places\/[\w-]+\/photos\/[\w-]+$/;
 
@@ -54,8 +55,13 @@ function createGooglePlaces({ apiKey, fetch = globalThis.fetch }) {
   return {
     // Billed per call (Text Search Enterprise).
     async searchPlaces({ textQuery, area, pageToken }) {
-      const data = await search({ textQuery, area, pageToken, fields: PLACE_FIELDS });
+      const data = await search({ textQuery, area, pageToken, fields: SEARCH_FIELDS });
       return { places: data.places || [], nextPageToken: data.nextPageToken || null };
+    },
+
+    // Billed per call (Place Details Enterprise).
+    getPlace(id) {
+      return call(`${BASE_URL}/places/${encodeURIComponent(id)}`, { headers: { "X-Goog-FieldMask": DETAILS_FIELDS } });
     },
 
     // Free: asks for IDs only. Google returns at most 60 per area.

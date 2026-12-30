@@ -79,6 +79,38 @@ test("shows reviews and videos, including videos saved by the old app", async (t
   assert.equal(byId["downtown-place-3"].jerbertoRating, null);
 });
 
+test("lists reviewed places best first, a page at a time, with one lookup each", async (t) => {
+  const reviews = Object.fromEntries(
+    Array.from({ length: 11 }, (_, i) => [`downtown-place-${i}`, { jerbertoRating: i / 4, videoUrl: null }])
+  );
+  reviews["downtown-place-20"] = { jerbertoRating: null, videoUrl: null }; // cleared
+  const { get, google } = await start(t, {
+    data: { reviews, videos: { a: { place_id: "encinitas-place", video_url: "https://v.example/a.mp4" } } },
+  });
+  const first = await (await get("/api/reviewed")).json();
+  assert.deepEqual(first.places.map((p) => p.id), [10, 9, 8, 7, 6, 5].map((i) => `downtown-place-${i}`));
+  assert.equal(first.places[0].region, "Central");
+  assert.equal(google.paidCalls(), 6);
+  const second = await (await get(`/api/reviewed?offset=${first.nextOffset}`)).json();
+  assert.deepEqual(second.places.map((p) => p.id), [4, 3, 2, 1, 0].map((i) => `downtown-place-${i}`).concat("encinitas-place"));
+  assert.equal(second.places[5].videoUrl, "https://v.example/a.mp4");
+  assert.equal(second.nextOffset, null);
+  assert.equal((await get("/api/reviewed?offset=-1")).status, 400);
+});
+
+test("reviewed places that are gone or closed don't hide the others", async (t) => {
+  const review = { jerbertoRating: 4, videoUrl: null };
+  const { get, google } = await start(t, {
+    data: { reviews: { "gone-place": review, "closed-place": review, "downtown-place-1": review } },
+  });
+  assert.deepEqual((await (await get("/api/reviewed")).json()).places.map((p) => p.id), ["downtown-place-1"]);
+  google.fail = "quota exceeded";
+  assert.equal((await get("/api/reviewed")).status, 502);
+  const none = await start(t);
+  assert.deepEqual(await (await none.get("/api/reviewed")).json(), { places: [], nextOffset: null });
+  assert.equal(none.google.paidCalls(), 0);
+});
+
 test("stores no Google content", async (t) => {
   const { all, db } = await start(t);
   await all("All");

@@ -1,12 +1,19 @@
 // Each page of results is a billed Google search. Region and name searches start a new
 // one; the rating filter and the map only reuse what is already loaded.
+// Each reviewed place is a billed lookup too, so those load once per visit and every
+// filter reuses them.
 
 const $ = (id) => document.getElementById(id);
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
 let places = [];
 let nextCursor = null;
+let reviewedPlaces = [];
+let nextReviewed = 0; // null once all are loaded
+let reviewedLoading = false;
 let currentLoad = 0;
+let loading = false;
+let loadError = "";
 let map = null;
 let markers = [];
 const drafts = new Map(); // place ID -> { rating, video } typed but not saved yet
@@ -24,33 +31,52 @@ async function requestJson(url, options) {
   return data;
 }
 
+// Adds places, keeping the ones already loaded.
+function mergePlaces(current, added) {
+  const known = new Set(current.map((place) => place.id));
+  return [...current, ...added.filter((place) => !known.has(place.id))];
+}
+
+async function loadReviewed() {
+  reviewedLoading = true;
+  $("moreReviewed").hidden = true;
+  $("reviewedStatus").textContent = "";
+  let failure = "";
+  try {
+    const data = await requestJson(`/api/reviewed?offset=${nextReviewed}`);
+    reviewedPlaces = mergePlaces(reviewedPlaces, data.places);
+    nextReviewed = data.nextOffset;
+  } catch (err) {
+    failure = err.message;
+  }
+  reviewedLoading = false;
+  render();
+  $("reviewedStatus").textContent = failure;
+}
+
 async function load({ reset }) {
   const thisLoad = ++currentLoad;
   if (reset) {
     places = [];
     nextCursor = null;
-    render();
   }
   const query = new URLSearchParams({ region: $("region").value, name: $("search").value.trim() });
   if (nextCursor) query.set("cursor", nextCursor);
 
-  $("loading").hidden = false;
-  $("loadMore").hidden = true;
-  $("status").textContent = "";
+  loading = true;
+  loadError = "";
+  render();
   try {
     const data = await requestJson(`/api/restaurants?${query}`);
     if (thisLoad !== currentLoad) return; // a newer search replaced this one
-    places = [...new Map([...places, ...data.places].map((place) => [place.id, place])).values()];
+    places = mergePlaces(places, data.places);
     nextCursor = data.nextCursor;
-    render();
   } catch (err) {
     if (thisLoad !== currentLoad) return;
-    render();
-    $("status").textContent = err.message;
-    $("loadMore").hidden = false;
-  } finally {
-    if (thisLoad === currentLoad) $("loading").hidden = true;
+    loadError = err.message;
   }
+  loading = false;
+  render();
 }
 
 function isReviewed(place) {
@@ -60,7 +86,14 @@ function isReviewed(place) {
 function visiblePlaces() {
   const minimum = Number($("rating").value);
   const reviewedOnly = $("reviewedOnly").checked;
-  return places.filter((place) => (!minimum || place.rating >= minimum) && (!reviewedOnly || isReviewed(place)));
+  const region = $("region").value;
+  const name = $("search").value.trim().toLowerCase();
+  const menu = reviewedPlaces.filter(
+    (place) => (region === "All" || place.region === region) && place.name.toLowerCase().includes(name)
+  );
+  // A place in both lists is shown once, as the copy already on the menu.
+  const all = [...new Map([...places, ...menu].map((place) => [place.id, place])).values()];
+  return all.filter((place) => (!minimum || place.rating >= minimum) && (!reviewedOnly || isReviewed(place)));
 }
 
 function render() {
@@ -69,10 +102,18 @@ function render() {
   const others = shown.filter((place) => !isReviewed(place));
   $("reviewed").replaceChildren(...reviewed.map(createCard));
   $("others").replaceChildren(...others.map(createRow));
-  $("reviewedSection").hidden = !reviewed.length;
+  $("moreReviewed").hidden = reviewedLoading || nextReviewed === null;
+  $("reviewedSection").hidden = !reviewed.length && (reviewedLoading || nextReviewed === null);
   $("othersSection").hidden = !others.length;
-  $("loadMore").hidden = !nextCursor;
-  $("status").textContent = shown.length || !currentLoad ? "" : nextCursor ? "No matches yet. Load more to keep looking." : "No restaurants found.";
+  $("loading").hidden = !loading;
+  // Searching finds no reviewed places that Jerberto's menu doesn't have.
+  const canLoadMore = Boolean(nextCursor || loadError) && !$("reviewedOnly").checked;
+  $("loadMore").hidden = loading || !canLoadMore;
+  let status = loadError;
+  if (!status && !shown.length && !loading && !reviewedLoading) {
+    status = canLoadMore ? "No matches yet. Load more to keep looking." : "No restaurants found.";
+  }
+  $("status").textContent = status;
   renderMarkers(shown);
 }
 
@@ -300,6 +341,8 @@ $("region").addEventListener("change", () => load({ reset: true }));
 $("search").addEventListener("change", () => load({ reset: true })); // fires on Enter, not on each letter
 $("rating").addEventListener("change", render);
 $("reviewedOnly").addEventListener("change", render);
+$("moreReviewed").addEventListener("click", loadReviewed);
 $("loadMore").addEventListener("click", () => load({ reset: false }));
 $("toggleView").addEventListener("click", toggleMap);
+loadReviewed();
 load({ reset: true });

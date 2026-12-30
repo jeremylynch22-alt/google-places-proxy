@@ -29,6 +29,27 @@ function createReviews(db) {
       return result;
     },
 
+    // Every reviewed place, best rating first. Places with only a video come last.
+    async list() {
+      const [docs, oldVideos] = await Promise.all([db.collection("reviews").get(), db.collection("videos").get()]);
+      const byId = {};
+      for (const doc of oldVideos.docs) {
+        const { place_id, video_url } = doc.data();
+        if (place_id) byId[place_id] = { id: place_id, jerbertoRating: null, videoUrl: video_url || null };
+      }
+      for (const doc of docs.docs) {
+        const { jerbertoRating = null, videoUrl } = doc.data();
+        byId[doc.id] = {
+          id: doc.id,
+          jerbertoRating,
+          videoUrl: videoUrl === undefined ? byId[doc.id]?.videoUrl || null : videoUrl,
+        };
+      }
+      return Object.values(byId)
+        .filter(({ jerbertoRating, videoUrl }) => jerbertoRating !== null || videoUrl)
+        .sort((a, b) => (b.jerbertoRating ?? -1) - (a.jerbertoRating ?? -1) || a.id.localeCompare(b.id));
+    },
+
     async save(placeId, { jerbertoRating, videoUrl }) {
       await db.collection("reviews").doc(placeId).set({ jerbertoRating, videoUrl }, { merge: true });
     },

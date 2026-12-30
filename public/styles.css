@@ -365,18 +365,18 @@ main {
 
 /* Messages and paging */
 
-#loading, #status {
+.message {
   margin: 28px 0 0;
   text-align: center;
   font-size: 18px;
   font-weight: 600;
 }
 
-#status:empty {
+.message:empty {
   display: none;
 }
 
-#loadMore {
+.more {
   display: block;
   min-height: 56px;
   margin: 36px auto 0;
