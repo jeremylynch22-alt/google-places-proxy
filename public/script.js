@@ -4,8 +4,6 @@
 const $ = (id) => document.getElementById(id);
 const MENU_SIZE = 9; // before "Show all"
 const PAGE_SIZE = 24;
-const PHOTO_SIZE = 1000; // pixels, longest side
-const MAX_PHOTO_BYTES = 600_000;
 const DRAWINGS = ["taco", "burrito", "birria", "molcajete"];
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
@@ -304,6 +302,9 @@ async function openMap() {
 }
 
 // Suggestions and visitors' photos
+
+const PHOTO_SIZE = 1000; // pixels, longest side
+const MAX_PHOTO_BYTES = 600_000;
 
 // A smaller JPEG, which also leaves out the location a phone stores in its photos.
 async function shrinkPhoto(file) {
