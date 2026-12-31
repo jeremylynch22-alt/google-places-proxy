@@ -4,14 +4,15 @@
 
 const $ = (id) => document.getElementById(id);
 const MENU_SIZE = 9; // before "Show all"
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 48;
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
 let places = [];
 let loaded = false;
 let showWholeMenu = false;
 let showAllFavorites = false;
-let othersShown = PAGE_SIZE;
+let othersPage = 1;
+let chosenLetter = null; // the one a visitor jumped to on this page
 let addEditControls = () => {}; // set by edit.js
 let createVisitorRating = () => ""; // set by accounts.js
 
@@ -79,12 +80,11 @@ function render() {
   $("reviewed").replaceChildren(...menu.map(createCard));
   const favoritesShown = showAllFavorites ? favorites : favorites.slice(0, MENU_SIZE);
   $("favorites").replaceChildren(...favoritesShown.map(createFavorite));
-  $("others").replaceChildren(...others.slice(0, othersShown).map(createRow));
+  drawOthers(others);
   $("moreReviewed").hidden = menu.length === reviewed.length;
   $("moreReviewed").textContent = `Show all ${reviewed.length} on Jerberto’s menu`;
   $("moreFavorites").hidden = favoritesShown.length === favorites.length;
   $("moreFavorites").textContent = `Show all ${favorites.length} visitor favorites`;
-  $("moreOthers").hidden = others.length <= othersShown;
   $("reviewedSection").hidden = !reviewed.length;
   $("favoritesSection").hidden = !favorites.length;
   $("othersSection").hidden = !others.length;
@@ -94,6 +94,73 @@ function render() {
   }
   $("status").textContent = status;
   drawPlaces(shown);
+}
+
+const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+
+// Names that start with a number or a sign are under #, which is also where they sort.
+function letterOf({ name }) {
+  const first = simplify(name).charAt(0).toUpperCase();
+  return LETTERS.includes(first) ? first : "#";
+}
+
+// One page of the places still to try, with a heading where each letter starts.
+function drawOthers(others) {
+  const pageCount = Math.max(1, Math.ceil(others.length / PAGE_SIZE));
+  othersPage = Math.min(othersPage, pageCount);
+  const start = (othersPage - 1) * PAGE_SIZE;
+  const onPage = others.slice(start, start + PAGE_SIZE);
+  $("letters").hidden = $("pages").hidden = pageCount === 1;
+  $("others").replaceChildren(...onPage.flatMap((place, index) => {
+    const letter = letterOf(place);
+    if (pageCount === 1 || (index && letterOf(onPage[index - 1]) === letter)) return [createRow(place)];
+    return [element("h3", { className: "letter", id: `letter-${letter}`, tabIndex: -1, textContent: letter }), createRow(place)];
+  }));
+  if (pageCount === 1) return;
+
+  const currentLetter = chosenLetter || letterOf(onPage[0]);
+  $("letters").replaceChildren(...LETTERS.map((letter) => {
+    const first = others.findIndex((place) => letterOf(place) === letter);
+    const button = createPageButton(letter, letter === currentLetter, () => {
+      showOthersPage(Math.floor(first / PAGE_SIZE) + 1, letter);
+    });
+    if (letter === "#") button.setAttribute("aria-label", "Numbers");
+    button.disabled = first === -1;
+    return button;
+  }));
+
+  const previous = createPageButton("Previous", false, () => showOthersPage(othersPage - 1));
+  previous.disabled = othersPage === 1;
+  const next = createPageButton("Next", false, () => showOthersPage(othersPage + 1));
+  next.disabled = othersPage === pageCount;
+  const numbers = element("div", { className: "page-numbers" });
+  let last = 0;
+  for (const page of new Set([1, othersPage - 1, othersPage, othersPage + 1, pageCount])) {
+    if (page <= last || page > pageCount) continue;
+    if (page > last + 1) numbers.append(element("span", { textContent: "…" }));
+    const button = createPageButton(String(page), page === othersPage, () => showOthersPage(page));
+    button.setAttribute("aria-label", `Page ${page}`);
+    numbers.append(button);
+    last = page;
+  }
+  $("pages").replaceChildren(previous, numbers, next);
+}
+
+function createPageButton(textContent, isCurrent, onClick) {
+  const button = element("button", { type: "button", textContent });
+  if (isCurrent) button.setAttribute("aria-current", "true");
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// Goes to the start of a page, or to a letter on it.
+function showOthersPage(page, letter = null) {
+  othersPage = page;
+  chosenLetter = letter;
+  render();
+  const heading = letter ? $(`letter-${letter}`) : $("others").querySelector(".letter");
+  heading.focus({ preventScroll: true }); // the button that was pressed is gone
+  (letter ? heading : $("othersSection")).scrollIntoView();
 }
 
 // A place without a photo gets a drawing that suits its name, always the same one.
@@ -466,7 +533,8 @@ $("suggestForm").addEventListener("submit", async (event) => {
 });
 
 function filtersChanged() {
-  othersShown = PAGE_SIZE;
+  othersPage = 1;
+  chosenLetter = null;
   render();
 }
 $("region").addEventListener("change", () => {
@@ -481,10 +549,6 @@ $("moreReviewed").addEventListener("click", () => {
 });
 $("moreFavorites").addEventListener("click", () => {
   showAllFavorites = true;
-  render();
-});
-$("moreOthers").addEventListener("click", () => {
-  othersShown += PAGE_SIZE;
   render();
 });
 $("toggleView").addEventListener("click", () => {

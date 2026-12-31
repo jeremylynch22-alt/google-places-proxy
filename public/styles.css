@@ -582,6 +582,71 @@ main {
   font: 700 26px/1 var(--display);
 }
 
+.letters, .pages, .page-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pages {
+  justify-content: center;
+  gap: 10px;
+  margin-top: 36px;
+}
+
+.letters button, .pages button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 2px solid var(--brown);
+  border-radius: 10px;
+  background: var(--cream);
+  color: var(--brown);
+  font: 700 22px/1 var(--display);
+}
+
+/* The whole alphabet fits on one line of a laptop */
+.letters button {
+  min-width: 37px;
+  padding: 0 4px;
+}
+
+.pages > button {
+  padding: 0 16px;
+}
+
+.letters button:hover, .pages button:hover {
+  background: var(--brown);
+  color: var(--cream);
+}
+
+.letters button[aria-current], .pages button[aria-current] {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--cream);
+}
+
+.letters button:disabled, .pages button:disabled {
+  background: none;
+  color: var(--brown);
+  opacity: 0.35;
+  cursor: default;
+}
+
+.rows .letter {
+  grid-column: 1 / -1;
+  margin: 28px 0 0;
+  color: var(--red);
+  font-size: 40px;
+  line-height: 1;
+  scroll-margin-top: 16px;
+}
+
+.rows .letter:focus {
+  outline: none;
+}
+
 footer {
   padding: 32px var(--gutter);
   background: var(--brown);
@@ -1193,5 +1258,22 @@ a.watch {
 
   #results h2 {
     font-size: 44px;
+  }
+
+  .letters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  }
+
+  .letters button {
+    min-width: 0;
+    padding: 0;
+  }
+
+  /* Previous and Next side by side under the numbers */
+  .page-numbers {
+    flex-basis: 100%;
+    order: -1;
+    justify-content: center;
   }
 }
