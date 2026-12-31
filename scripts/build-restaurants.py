@@ -15,6 +15,7 @@ license adds terms. data/excluded.json lists places that were checked by hand an
 data/included.json permits that were checked by hand and listed although the rules miss them.
 """
 import collections, csv, difflib, json, pathlib, re, statistics, subprocess, sys, unicodedata, urllib.parse, urllib.request
+from names import style_name, write_places
 import pyarrow as pa, pyarrow.compute as pc, pyarrow.fs as fs, pyarrow.parquet as pq
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -168,7 +169,7 @@ def main():
         if id_ in excluded or (id_ not in included and SKIP.search(name)) or any(nearly_same(name, other) for other in names):
             return
         names.append(name)
-        result.append({"id": id_, "name": name, "address": f"{address}, {city}, CA {zip_code}",
+        result.append({"id": id_, "name": style_name(name), "address": f"{address}, {city}, CA {zip_code}",
                        "region": region_of[zip_code], "lat": lat, "lng": lng})
 
     mexican = [p for p in overture if p["mexican"] and p["zip"] in region_of
@@ -214,9 +215,7 @@ def main():
             add(permit["id"], included.get(permit["id"]) or tidy(permit["name"]), tidy(permit["address"]), tidy(permit["city"]), permit["zip"],
                 point.get("lat"), point.get("lng"))
 
-    result.sort(key=lambda p: (p["name"].lower(), p["address"]))
-    lines = ",\n".join(json.dumps(p, ensure_ascii=False, separators=(",", ":")) for p in result)
-    (ROOT / "data" / "restaurants.json").write_text(f"[\n{lines}\n]\n", encoding="utf-8")
+    write_places(ROOT / "data" / "restaurants.json", result)
     print(len(result), "places,", sum(p["lat"] is None for p in result), "without a map position")
     print(collections.Counter(p["region"] for p in result), sum(p["id"].startswith("DEH") for p in result), "from permits only")
 
