@@ -68,6 +68,7 @@ function directionsLink(place, textContent) {
   return setUpDirections(mapsLink(place, "maps-link", textContent), place);
 }
 
+// ratings.html explains both numbers.
 const MIN_FAVORITE_RATINGS = 3; // so an owner or a friend can't make a place a favorite alone
 const MIN_FAVORITE_AVERAGE = 3.5;
 

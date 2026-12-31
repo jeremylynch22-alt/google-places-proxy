@@ -18,7 +18,7 @@ const MAX_VISITOR_PHOTO_SIDE = 1000; // pixels; the page makes photos this small
 // The site's other addresses. Search engines should only see one.
 const OTHER_HOSTS = new Set(["google-places-proxy-i3w5.onrender.com", "www.jerbertos.com"]);
 
-const LEGAL_PAGES = ["/terms.html", "/privacy.html", "/money.html"];
+const INFO_PAGES = ["/ratings.html", "/terms.html", "/privacy.html", "/money.html"];
 
 const SESSION_COOKIE = "__Host-session"; // browsers only accept this name over HTTPS and from this exact site
 
@@ -225,7 +225,7 @@ function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
   app.post("/api/visits", handle("The visit could not be counted", async (req, res) => {
     const { path: page, from } = req.body || {};
     const isPerson = !isRobot(req.get("User-Agent")) && typeof from === "string" && !viewLimit.isFull(visitor(req));
-    if (isPerson && (LEGAL_PAGES.includes(page) || pagePaths(await publicPlaces()).includes(page))) {
+    if (isPerson && (INFO_PAGES.includes(page) || pagePaths(await publicPlaces()).includes(page))) {
       viewLimit.add(visitor(req));
       visits.add(page, from === req.hostname ? null : from);
     }
