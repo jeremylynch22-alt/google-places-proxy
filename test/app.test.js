@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const { createAccounts } = require("../accounts");
 const { createApp } = require("../app");
 const { createGuide } = require("../guide");
+const { directionsUrl, mobileKind } = require("../public/directions");
 const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
 const { createVisits } = require("../visits");
@@ -574,4 +575,27 @@ test("counts visits and page views, and keeps only totals", async (t) => {
   await visits.save();
   await visits.save();
   assert.deepEqual(db.data.visits["2027-01"].days, { "2027-01-01": { visits: 2, views: 2 } });
+});
+
+test("directions open the right place in each map app", () => {
+  const place = BASE[0];
+  const address = "1%20Main%20St%2C%20San%20Diego%2C%20CA%2092101";
+  const url = (app, changes, agent) => directionsUrl(app, { ...place, ...changes }, agent);
+  assert.equal(url("Google Maps"), `https://www.google.com/maps/dir/?api=1&destination=Alpha%20Tacos%2C%20${address}`);
+  assert.equal(url("Waze"), `https://waze.com/ul?q=${address}&ll=32.71,-117.16&navigate=yes`);
+  assert.equal(url("Waze", { address: "", lat: "", lng: "" }), "https://waze.com/ul?q=Alpha%20Tacos%2C%20San%20Diego%20County&navigate=yes");
+  const iPhone = (version) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X)`;
+  assert.equal(url("Apple Maps", {}, iPhone("18_6")), `https://maps.apple.com/directions?destination=${address}`);
+  assert.equal(url("Apple Maps", {}, iPhone("17_5")), `https://maps.apple.com/?daddr=${address}`);
+  assert.equal(url("Apple Maps", {}, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.1 Safari/605.1.15"), `https://maps.apple.com/directions?destination=${address}`);
+});
+
+test("only phones and tablets are asked for a map app", () => {
+  const kind = (userAgent, maxTouchPoints = 0, touchOnly = false) => mobileKind({ userAgent, maxTouchPoints }, touchOnly);
+  assert.equal(kind("iPhone", 5, true), "apple");
+  assert.equal(kind("Macintosh", 5), "apple"); // an iPad
+  assert.equal(kind("Macintosh"), null);
+  assert.equal(kind("Linux; Android 16", 5, true), "other");
+  assert.equal(kind("X11; Linux x86_64", 5, true), "other"); // an Android tablet
+  assert.equal(kind("Windows NT 10.0", 10), null); // a laptop with a touch screen
 });
