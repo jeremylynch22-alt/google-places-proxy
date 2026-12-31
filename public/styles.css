@@ -59,7 +59,7 @@ h1, h2, h3 {
   overflow-wrap: break-word;
 }
 
-button, input, select {
+button, input, select, textarea {
   font: inherit;
 }
 
@@ -227,6 +227,11 @@ main {
   gap: 24px;
 }
 
+/* So the cards beside an open review don't stretch with it */
+.cards:has(.read[aria-expanded="true"]) {
+  align-items: start;
+}
+
 .rows {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
@@ -327,6 +332,46 @@ main {
   content: "";
   border-left: 12px solid;
   border-block: 7px solid transparent;
+}
+
+.review-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.read {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 11px;
+  border: 2px solid var(--brown);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--brown);
+  font-weight: 700;
+}
+
+.read::after {
+  content: "";
+  border-top: 7px solid;
+  border-inline: 6px solid transparent;
+}
+
+.read[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+.written-review {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.card .written-review {
+  margin: 14px 0 0;
+  padding-top: 14px;
+  border-top: 3px dotted var(--brown);
 }
 
 /* Jerberto's Rating, inside the magnifying glass from the logo */
@@ -569,8 +614,14 @@ footer nav a {
   margin: 6px 0;
 }
 
-.map-popup .watch {
+.map-popup .review-buttons {
   margin-top: 10px;
+}
+
+.map-popup .written-review {
+  max-height: 180px;
+  margin: 10px 0 0;
+  overflow-y: auto;
 }
 
 /* Video review */
@@ -653,7 +704,7 @@ footer nav a {
   font-weight: 600;
 }
 
-.edit-form input, .edit-form select {
+.edit-form input, .edit-form select, .edit-form textarea {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -662,6 +713,11 @@ footer nav a {
   border: 1px solid var(--soft-brown);
   border-radius: 8px;
   font-weight: 400;
+}
+
+.edit-form textarea {
+  padding: 10px;
+  resize: vertical;
 }
 
 .edit-form input[type="checkbox"] {

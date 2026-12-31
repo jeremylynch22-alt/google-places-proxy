@@ -229,6 +229,7 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
   const position = element("input", { placeholder: "Not on the map yet", value: place.lat != null ? `${place.lat}, ${place.lng}` : "" });
   const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
   const video = element("input", { type: "url", placeholder: "https://", maxLength: 500, value: place.videoUrl || "" });
+  const written = element("textarea", { maxLength: 2000, rows: 5, value: place.writtenReview || "" });
   const photo = element("input", { type: "file", accept: "image/*" });
   const usePhoto = element("input", { type: "checkbox", checked: true });
   const removePhoto = element("input", { type: "checkbox" });
@@ -247,6 +248,7 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
     element("div", { className: "position" }, position, quietButton("Pick on the map", () => pick(form, position, message))),
     element("label", {}, "Jerberto’s Rating (0 to 5)", rating),
     element("label", {}, "Video link", video),
+    element("label", {}, "Written review (visitors press “Read review” to see it)", written),
     element("label", {}, place.ownPhoto ? "New photo (replaces yours)" : place.visitorPhoto ? "Your photo (replaces the visitor’s)" : "Photo (without one, a YouTube video’s picture is used)", photo),
     ...(visitorPhoto ? [element("label", {}, usePhoto, "Use the visitor’s photo")] : []),
     ...(place.ownPhoto || place.visitorPhoto ? [element("label", {}, removePhoto, `Remove ${place.ownPhoto ? "your" : "the visitor’s"} photo`)] : []),
@@ -264,6 +266,7 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
         ...parsePosition(position.value),
         jerbertoRating: rating.value === "" ? null : Number(rating.value),
         videoUrl: video.value.trim() || null,
+        writtenReview: written.value,
         hidden: hidden.checked,
         ...extra,
         ...(visitorPhoto && extra.suggestion && usePhoto.checked && { usePhoto: true }),
