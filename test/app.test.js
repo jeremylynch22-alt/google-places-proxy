@@ -552,6 +552,15 @@ test("tells the page which videos are upright", async (t) => {
   assert.equal((await (await save("a", { videoUrl: "https://youtu.be/abc_DEF-123" })).json()).upright, undefined);
 });
 
+test("every page has the same menu, and its links work", async (t) => {
+  const { call, save } = await start(t);
+  await save("a", { jerbertoRating: 4 }); // gives its city a page
+  const menuOf = async (page) => /<details class="menu">.*?<\/details>/s.exec(await (await call(page)).text())?.[0];
+  const menu = await menuOf("/");
+  const links = [...menu.matchAll(/href="(\/[^"#]*)/g)].map(([, link]) => link);
+  for (const page of ["/mexican-food/san-diego", ...links]) assert.equal(await menuOf(page), menu, page);
+});
+
 test("labels paid product links, and only those", async (t) => {
   const { call } = await start(t);
   const html = await (await call("/kitchen.html")).text();
