@@ -88,6 +88,17 @@ test("the restaurant list is complete, valid and holds nothing private", () => {
   }
 });
 
+test("restaurant names have one capitalization style", () => {
+  const small = /^(de|del|y|e|a|and|of|at|by|on|to|el|la|los|las)$/;
+  for (const { name } of restaurants) {
+    const words = name.match(/[\p{L}\d]+(?:['’][\p{L}\d]+)*/gu);
+    assert.doesNotMatch(words[0], /^\p{Ll}/u, name);
+    assert.deepEqual(words.filter((word) => /^\p{Ll}/u.test(word) && !small.test(word)), [], name);
+    assert.deepEqual(words.filter((word) => /^\p{Lu}{5,}$/u.test(word)), [], name);
+    assert.doesNotMatch(name, / (De|Y|And) (?!Los Altos)/, name);
+  }
+});
+
 test("places left off by hand stay off the list", () => {
   const listed = new Set(restaurants.map(({ id }) => id));
   assert.deepEqual(excluded.filter(({ id }) => listed.has(id)), []);

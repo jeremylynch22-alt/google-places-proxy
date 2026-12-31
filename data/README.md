@@ -4,6 +4,8 @@
 site's editing page are kept in Firestore, not here. `excluded.json` lists places checked by hand and left off, and
 `included.json` county permits checked by hand and listed although the script's rules miss them.
 
+`scripts/names.py` gives all names one capitalization style. A name that should differ goes in its `NAMES` list.
+
 - **Overture Maps Foundation**, https://overturemaps.org, places release 2026-12-16.0: names, addresses and map
   positions, under the Community Data License Agreement Permissive 2.0 (`CDLA-Permissive-2.0.txt`). We chose the
   Mexican restaurants, removed likely closed and duplicate ones, and left out entries that came from Foursquare.
