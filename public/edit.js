@@ -83,7 +83,7 @@ function showTools({ oldReviews, suggestions }) {
 
 // "/mexican-food/chula-vista" as "Chula Vista list".
 function pageName(path) {
-  const fixed = { "/": "Home", "/terms.html": "Terms", "/privacy.html": "Privacy" }[path];
+  const fixed = { "/": "Home", "/terms.html": "Terms", "/privacy.html": "Privacy", "/money.html": "How we make money" }[path];
   if (fixed) return fixed;
   const city = /^\/mexican-food\/(.+)$/.exec(path)?.[1];
   if (city) return `${city.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")} list`;
