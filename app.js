@@ -4,7 +4,7 @@ const express = require("express");
 const regionToZips = require("./regionToZips");
 const { cleanJpeg } = require("./jpeg");
 const { createLimiter } = require("./limiter");
-const { videoStill, youtubeId } = require("./youtube");
+const { isShort, videoStill, youtubeId } = require("./youtube");
 
 const COUNTY = { south: 32.5, north: 33.6, west: -117.7, east: -116.0 };
 const MAX_PHOTO_BYTES = 900_000; // a Firestore document holds up to 1 MiB
@@ -73,6 +73,7 @@ function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, vide
   return {
     id, name, address, region, lat, lng, jerbertoRating, videoUrl,
     youtubeId: videoUrl && youtubeId(videoUrl),
+    ...(videoUrl && isShort(videoUrl) && { upright: true }),
     photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
     ...(photoFrom === "own" && { ownPhoto: true }),
     ...(photoFrom === "visitor" && { visitorPhoto: true }),
@@ -162,7 +163,7 @@ function createApp({ guide, adminToken, fetch }) {
   async function withStill(place) {
     const video = place.videoUrl && youtubeId(place.videoUrl);
     if (["own", "visitor", video].includes(place.photoFrom)) return place;
-    const still = video && (await videoStill(video, fetch));
+    const still = video && (await videoStill(place.videoUrl, fetch));
     if (still) return guide.savePhoto(place.id, still, video);
     return place.photo ? guide.removePhoto(place.id) : place;
   }

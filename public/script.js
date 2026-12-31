@@ -155,7 +155,7 @@ function createRow(place) {
 }
 
 function showVideo(place) {
-  const { videoUrl, youtubeId, name } = place;
+  const { videoUrl, youtubeId, upright, name } = place;
   const player = youtubeId
     ? element("iframe", {
         src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1`,
@@ -167,10 +167,12 @@ function showVideo(place) {
   const close = element("button", { type: "button", textContent: "Close" });
   const dialog = element(
     "dialog",
-    { className: "video-dialog" },
+    { className: upright ? "video-dialog upright" : "video-dialog" },
     element("div", { className: "video-head" }, element("h2", { textContent: name }), close),
     player
   );
+  // A video file only tells its shape once it starts loading.
+  player.addEventListener("loadedmetadata", () => dialog.classList.toggle("upright", player.videoHeight > player.videoWidth));
   dialog.setAttribute("aria-label", `Video review of ${name}`);
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (event) => event.target === dialog && dialog.close()); // the backdrop

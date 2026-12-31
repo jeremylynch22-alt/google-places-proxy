@@ -609,6 +609,20 @@ footer nav a {
   background: var(--brown);
 }
 
+/* As tall as the screen allows, with room for the name and the Close button. */
+.video-dialog.upright {
+  --video-width: calc(max(240px, 100vh - 180px) * 9 / 16);
+  --video-width: calc(max(240px, 100dvh - 180px) * 9 / 16);
+  width: min(92vw, max(300px, var(--video-width) + 36px));
+}
+
+.video-dialog.upright iframe, .video-dialog.upright video {
+  width: min(100%, var(--video-width));
+  max-height: none;
+  margin: 0 auto;
+  aspect-ratio: 9 / 16;
+}
+
 /* Editing */
 
 .edit-form {
