@@ -1112,6 +1112,29 @@ a.watch {
   max-width: 640px;
 }
 
+.visits table {
+  width: 100%;
+  max-width: 640px;
+  margin: 16px 0;
+  border-collapse: collapse;
+}
+
+.visits th, .visits td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--brown);
+  text-align: left;
+}
+
+.visits :is(th, td):not(:first-child) {
+  text-align: right;
+}
+
+.visits summary {
+  padding: 10px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .hidden-place {
   opacity: 0.6;
 }

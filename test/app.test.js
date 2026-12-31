@@ -6,6 +6,7 @@ const { createApp } = require("../app");
 const { createGuide } = require("../guide");
 const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
+const { createVisits } = require("../visits");
 const { isShort, youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
 const restaurants = require("../data/restaurants.json");
@@ -35,7 +36,7 @@ function visitorJpeg({ width = 800, extra = [], end = [0xff, 0xd9] } = {}) {
   ]);
 }
 
-async function start(t, { data, adminToken = "secret", withAccounts = true } = {}) {
+async function start(t, { data, adminToken = "secret", withAccounts = true, now } = {}) {
   const db = fakeDb(data);
   const stills = [];
   const fetchStill = async (url) => {
@@ -44,8 +45,9 @@ async function start(t, { data, adminToken = "secret", withAccounts = true } = {
   };
   const firebase = fakeAuth();
   const guide = createGuide({ db, restaurants: BASE });
+  const visits = createVisits({ db, now });
   const accounts = withAccounts ? createAccounts({ ...firebase, db, guide, apiKey: "web-key" }) : null;
-  const server = createApp({ guide, accounts, adminToken, fetch: fetchStill }).listen(0);
+  const server = createApp({ guide, visits, accounts, adminToken, fetch: fetchStill }).listen(0);
   t.after(() => server.close());
   const call = (path, { method = "GET", body, token, headers = {} } = {}) =>
     fetch(`http://127.0.0.1:${server.address().port}${path}`, {
@@ -71,7 +73,7 @@ async function start(t, { data, adminToken = "secret", withAccounts = true } = {
       return { status: response.status, set, ...(await response.json()) };
     };
   };
-  return { db, call, places, save, stills, firebase, browser };
+  return { db, visits, call, places, save, stills, firebase, browser };
 }
 
 test("the restaurant list is complete, valid and holds nothing private", () => {
@@ -513,4 +515,40 @@ test("tells the page which videos are upright", async (t) => {
   const { save } = await start(t);
   assert.equal((await (await save("a", { videoUrl: "https://youtube.com/shorts/abc_DEF-123?si=x" })).json()).upright, true);
   assert.equal((await (await save("a", { videoUrl: "https://youtu.be/abc_DEF-123" })).json()).upright, undefined);
+});
+
+test("counts visits and page views, and keeps only totals", async (t) => {
+  let time = Date.parse("2027-01-01T07:30:00Z"); // still December 31 in San Diego
+  const { db, visits, call } = await start(t, { now: () => time });
+  const open = (path, from, headers = {}) => call("/api/visits", {
+    method: "POST", body: { path, from }, headers: { "User-Agent": "Mozilla/5.0 (iPhone)", "CF-Connecting-IP": "203.0.113.9", ...headers },
+  });
+  assert.equal((await open("/", "www.google.com")).status, 204);
+  await open("/terms.html", "127.0.0.1"); // from the site itself, so the same visit
+  await open("/", "www.google.com", { "User-Agent": "Googlebot/2.1" });
+  await open("/no-such-page", "");
+  await open("/", { not: "text" });
+  time += 3_600_000; // January 1
+  await open("/", "");
+
+  assert.equal((await call("/api/visits")).status, 401);
+  const report = await (await call("/api/visits", { token: "secret" })).json();
+  assert.deepEqual(report, {
+    today: { visits: 1, views: 1 }, last30Days: { visits: 2, views: 3 }, since: "2026-12-31",
+    months: [{ month: "2027-01", visits: 1, views: 1 }, { month: "2026-12", visits: 1, views: 2 }],
+    pages: [["/", 1]], sources: [["Typed in, saved or unknown", 1]],
+  });
+  assert.deepEqual(db.data.visits["2026-12"], {
+    days: { "2026-12-31": { visits: 1, views: 2 } }, pages: { "/": 1, "/terms.html": 1 }, sources: { Google: 1 },
+  });
+
+  // Nothing is lost or counted twice while the database is away.
+  const { runTransaction } = db;
+  db.runTransaction = async () => { throw new Error("Firestore is away"); };
+  await open("/", "l.instagram.com");
+  await assert.rejects(visits.save());
+  db.runTransaction = runTransaction;
+  await visits.save();
+  await visits.save();
+  assert.deepEqual(db.data.visits["2027-01"].days, { "2027-01-01": { visits: 2, views: 2 } });
 });

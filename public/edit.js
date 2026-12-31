@@ -47,6 +47,10 @@ function showLogin() {
       const editor = await api("/api/editor", "GET");
       addEditControls = addControls;
       showTools(editor);
+      showVisits();
+      try {
+        localStorage.setItem("jerberto", "1"); // so count.js leaves out Jerberto's own visits
+      } catch {} // the browser blocks storage
       setPlaces(editor.places);
     });
   });
@@ -74,6 +78,45 @@ function showTools({ oldReviews, suggestions }) {
     );
     oldReviews.forEach((review) => section.append(createMatch(review)));
     tools.append(section);
+  }
+}
+
+// "/mexican-food/chula-vista" as "Chula Vista list".
+function pageName(path) {
+  const fixed = { "/": "Home", "/terms.html": "Terms", "/privacy.html": "Privacy" }[path];
+  if (fixed) return fixed;
+  const city = /^\/mexican-food\/(.+)$/.exec(path)?.[1];
+  if (city) return `${city.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")} list`;
+  return places.find(({ page }) => page === path)?.name ?? path;
+}
+
+function countTable(headings, rows) {
+  const line = (tag, cells) => element("tr", {}, ...cells.map((cell) => element(tag, { textContent: typeof cell === "number" ? cell.toLocaleString("en-US") : cell })));
+  return element("table", {}, element("thead", {}, line("th", headings)), element("tbody", {}, ...rows.map((row) => line("td", row))));
+}
+
+async function showVisits() {
+  const section = element("section", { className: "visits" }, element("h2", { textContent: "Visitors" }));
+  tools.append(section);
+  try {
+    const { today, last30Days, since, months, pages, sources } = await api("/api/visits", "GET");
+    if (!since) return section.append(element("p", { textContent: "Nobody has been counted yet." }));
+    const count = ({ visits, views }) => `${visits.toLocaleString("en-US")} ${visits === 1 ? "visit" : "visits"}, ${views.toLocaleString("en-US")} ${views === 1 ? "page" : "pages"} opened`;
+    const date = (value, options) => new Date(`${value}T12:00`).toLocaleDateString("en-US", options);
+    const month = (value) => date(`${value}-01`, { month: "long", year: "numeric" });
+    section.append(
+      element("p", {}, element("strong", { textContent: `Last 30 days: ${count(last30Days)}` })),
+      element("p", { textContent: `Today: ${count(today)}` }),
+      element("p", { textContent: `Counted since ${date(since, { dateStyle: "long" })}. The same person coming back counts again. Your own visits are left out in every browser where you’ve opened this editing page.` }),
+      element(
+        "details", {}, element("summary", { textContent: "More numbers" }),
+        countTable(["Month", "Visits", "Pages opened"], months.map((row) => [month(row.month), row.visits, row.views])),
+        countTable([`Where visitors came from, ${month(months[0].month)}`, "Visits"], sources),
+        countTable([`Most opened pages, ${month(months[0].month)}`, "Times"], pages.map(([path, views]) => [pageName(path), views]))
+      )
+    );
+  } catch (err) {
+    section.append(element("p", { textContent: err.message }));
   }
 }
 
