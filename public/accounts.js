@@ -192,9 +192,9 @@ function showRate(place) {
   const own = user.ratings[place.id];
   const rating = field("Your rating, from 0 to 5", { type: "number", inputMode: "decimal", min: 0, max: 5, step: 0.1, value: own ?? "", placeholder: "For example 4.5" });
   const save = async (value) => {
+    let visitorRating;
     try {
-      const { visitorRating } = await send(`/api/places/${encodeURIComponent(place.id)}/rating`, "PUT", { rating: value });
-      place.visitorRating = visitorRating;
+      ({ visitorRating } = await send(`/api/places/${encodeURIComponent(place.id)}/rating`, "PUT", { rating: value }));
     } catch (err) {
       loadUser().catch(() => {}); // the session may have ended
       throw err;
@@ -202,9 +202,11 @@ function showRate(place) {
     if (value === null) delete user.ratings[place.id];
     else user.ratings[place.id] = value;
     // The list may have been loaded again while the dialog was open.
-    const current = places.find(({ id }) => id === place.id);
-    if (current) current.visitorRating = place.visitorRating;
-    redrawVisitorRating(place);
+    const current = places.find(({ id }) => id === place.id) || place;
+    const wasFavorite = isFavorite(current);
+    current.visitorRating = visitorRating;
+    redrawVisitorRating(current);
+    if (wasFavorite || isFavorite(current)) render(); // it may belong in another section now
     dialog.close();
     document.querySelector(`[data-visitors="${place.id}"] button`)?.focus({ preventScroll: true });
   };
@@ -241,6 +243,7 @@ function showAccount() {
       place.visitorRating = current.get(place.id)?.visitorRating;
       redrawVisitorRating(place);
     });
+    render();
   }));
   actions.append(signOut, remove);
   const dialog = showDialog(user.username, element("p", { textContent: count ? `You’ve rated ${count} ${count === 1 ? "restaurant" : "restaurants"}.` : "You haven’t rated a restaurant yet." }), actions, message);
