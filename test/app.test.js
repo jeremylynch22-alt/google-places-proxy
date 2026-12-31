@@ -8,6 +8,7 @@ const { youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
 const restaurants = require("../data/restaurants.json");
 const excluded = require("../data/excluded.json");
+const included = require("../data/included.json");
 const { fakeDb } = require("./fakes");
 
 const BASE = [
@@ -72,6 +73,13 @@ test("the restaurant list is complete, valid and holds nothing private", () => {
 test("places left off by hand stay off the list", () => {
   const listed = new Set(restaurants.map(({ id }) => id));
   assert.deepEqual(excluded.filter(({ id }) => listed.has(id)), []);
+});
+
+test("places added by hand and ones with a late permit renewal are listed", () => {
+  const names = new Set(restaurants.map(({ name }) => name));
+  assert.deepEqual(included.filter(({ id, name }) => !restaurants.some((place) => place.id === id) && !names.has(name)
+    && !["Agave Grill and Cafe", "Picante Mexican Grill"].includes(name)), []); // listed under Overture's names
+  assert.ok(names.has("JV's Mexican Food"));
 });
 
 test("serves the page and the list", async (t) => {
