@@ -4,7 +4,7 @@ const { createApp } = require("../app");
 const { createGuide } = require("../guide");
 const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
-const { youtubeId } = require("../youtube");
+const { isShort, youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
 const restaurants = require("../data/restaurants.json");
 const excluded = require("../data/excluded.json");
@@ -320,4 +320,12 @@ test("recognizes YouTube links", () => {
   const links = ["https://youtu.be/abc_DEF-123?t=5", "https://www.youtube.com/watch?v=abc_DEF-123", "https://youtube.com/shorts/abc_DEF-123?x=1", "https://m.youtube.com/live/abc_DEF-123"];
   for (const link of links) assert.equal(youtubeId(link), "abc_DEF-123", link);
   for (const link of ["https://v.example/a.mp4", "https://youtube.com.evil.example/watch?v=abc_DEF-123", "https://youtu.be/../x"]) assert.equal(youtubeId(link), null, link);
+  assert.deepEqual(links.map(isShort), [false, false, true, false]);
+  assert.equal(isShort("https://v.example/shorts/abc_DEF-123"), false);
+});
+
+test("tells the page which videos are upright", async (t) => {
+  const { save } = await start(t);
+  assert.equal((await (await save("a", { videoUrl: "https://youtube.com/shorts/abc_DEF-123?si=x" })).json()).upright, true);
+  assert.equal((await (await save("a", { videoUrl: "https://youtu.be/abc_DEF-123" })).json()).upright, undefined);
 });

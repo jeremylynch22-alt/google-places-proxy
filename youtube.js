@@ -9,6 +9,11 @@ function youtubeId(url) {
   return /^[\w-]{6,20}$/.test(id || "") ? id : null;
 }
 
+// A Shorts link means the video is upright. YouTube's other links don't say.
+function isShort(url) {
+  return Boolean(youtubeId(url)) && new URL(url).pathname.startsWith("/shorts/");
+}
+
 // The video's preview picture, or null. The large one is missing for some videos.
 async function videoStill(id, fetch = globalThis.fetch) {
   for (const size of ["maxresdefault", "hqdefault"]) {
@@ -22,4 +27,4 @@ async function videoStill(id, fetch = globalThis.fetch) {
   return null;
 }
 
-module.exports = { youtubeId, videoStill };
+module.exports = { youtubeId, isShort, videoStill };
