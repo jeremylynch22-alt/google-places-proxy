@@ -324,6 +324,17 @@ test("recognizes YouTube links", () => {
   assert.equal(isShort("https://v.example/shorts/abc_DEF-123"), false);
 });
 
+test("uses the upright picture for Shorts only", async (t) => {
+  const { save, stills } = await start(t);
+  await save("a", { videoUrl: "https://youtube.com/shorts/first-video" });
+  await save("b", { videoUrl: "https://youtu.be/second-video" });
+  await save("b", { videoUrl: "https://youtube.com/shorts/missing-video" });
+  assert.deepEqual(stills.map((url) => url.replace("https://i.ytimg.com/vi/", "")), [
+    "first-video/oardefault.jpg", "second-video/maxresdefault.jpg",
+    "missing-video/oardefault.jpg", "missing-video/maxresdefault.jpg", "missing-video/hqdefault.jpg",
+  ]);
+});
+
 test("tells the page which videos are upright", async (t) => {
   const { save } = await start(t);
   assert.equal((await (await save("a", { videoUrl: "https://youtube.com/shorts/abc_DEF-123?si=x" })).json()).upright, true);

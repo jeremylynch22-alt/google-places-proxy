@@ -163,7 +163,7 @@ function createApp({ guide, adminToken, fetch }) {
   async function withStill(place) {
     const video = place.videoUrl && youtubeId(place.videoUrl);
     if (["own", "visitor", video].includes(place.photoFrom)) return place;
-    const still = video && (await videoStill(video, fetch));
+    const still = video && (await videoStill(place.videoUrl, fetch));
     if (still) return guide.savePhoto(place.id, still, video);
     return place.photo ? guide.removePhoto(place.id) : place;
   }
