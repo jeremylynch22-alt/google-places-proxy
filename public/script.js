@@ -1,22 +1,10 @@
 // The whole list is loaded once. Filters, search and the map reuse it.
-// edit.js adds the editing tools at demo.html?edit=1.
+// The server puts the first cards in the page (see pages.js). This replaces them once the list is in.
+// edit.js adds the editing tools at /?edit=1. shared.js has the functions the server uses too.
 
 const $ = (id) => document.getElementById(id);
 const MENU_SIZE = 9; // before "Show all"
 const PAGE_SIZE = 24;
-// Drawings (images/dishes) for places without a photo. The first rule that fits the name counts.
-const DRAWINGS = [
-  [/marisco|seafood|fish|oyster|ceviche|shrimp|coastal/, ["seafood"]],
-  [/birri|menud|pozole/, ["birria"]],
-  [/torta/, ["torta"]],
-  [/tamal/, ["tamal"]],
-  [/burrito|burro/, ["burrito"]],
-  [/taco|taqu/, ["taco", "rolled-tacos"]],
-  [/bakery|panaderia|cafe|coffee/, ["concha"]],
-  [/cantina|tequila|agave|cocktail|\bbar\b/, ["margarita"]],
-  [/grill|carnitas|asad/, ["grill"]],
-  [/^/, ["storefront", "molcajete", "burrito", "taco", "rolled-tacos", "tamal"]],
-];
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
 let places = [];
@@ -48,15 +36,6 @@ function setPlaces(list) {
 
 function placeLabel({ name, address }) {
   return address ? `${name}, ${address}` : name;
-}
-
-function isReviewed(place) {
-  return place.jerbertoRating !== null || Boolean(place.videoUrl || place.writtenReview);
-}
-
-// Ignores accents, apostrophes and capitals, so "jose" finds "José's".
-function simplify(text) {
-  return text.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase();
 }
 
 function visiblePlaces() {
@@ -103,17 +82,13 @@ function render() {
 
 // A place without a photo gets a drawing that suits its name, always the same one.
 function createPhoto(place) {
-  const drawing = () => {
-    const number = [...place.id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
-    const [, choices] = DRAWINGS.find(([names]) => names.test(simplify(place.name)));
-    return element("img", { className: "photo drawing", src: `images/dishes/${choices[number % choices.length]}.svg`, alt: "", loading: "lazy" });
-  };
+  const drawing = () => element("img", { className: "photo drawing", src: drawingFor(place), alt: "", loading: "lazy" });
   if (!place.photo) {
     const picture = drawing();
     // On the editing page, Jerberto adds photos with Edit.
     return place.videoUrl || editMode ? picture : element("div", { className: "photo-frame" }, picture, createAddPhotoButton(place));
   }
-  const image = element("img", { className: "photo", alt: "", loading: "lazy", src: place.photo });
+  const image = element("img", { className: "photo", alt: `Photo from ${place.name}`, loading: "lazy", src: place.photo });
   image.addEventListener("error", () => image.replaceWith(drawing()));
   return image;
 }
@@ -152,12 +127,13 @@ function createReviews(place) {
   return [buttons, review];
 }
 
-// A place Jerberto has reviewed.
+// A place Jerberto has reviewed. Its name leads to its own page.
 function createCard(place) {
+  const name = place.page ? element("a", { href: place.page, textContent: place.name }) : place.name;
   const top = element(
     "div",
     { className: "card-top" },
-    element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region }))
+    element("div", {}, element("h3", {}, name), element("p", { textContent: place.address || place.region }))
   );
   if (place.jerbertoRating !== null) {
     const score = element("div", { className: "score", textContent: place.jerbertoRating.toFixed(1) });
@@ -472,6 +448,9 @@ $("toggleView").addEventListener("click", () => {
   if ($("map").hidden) openMap().catch(() => {}); // the message is already on the page
   else showMapView(false);
 });
+
+// Pages for a city or restaurant link here with a search filled in.
+$("search").value ||= new URLSearchParams(location.search).get("q") || "";
 
 requestJson("/api/places")
   .then((data) => loaded || setPlaces(data.places))

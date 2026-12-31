@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const http = require("node:http");
 const { test } = require("node:test");
 const { createAccounts } = require("../accounts");
 const { createApp } = require("../app");
@@ -98,9 +99,65 @@ test("places added by hand and ones with a late permit renewal are listed", () =
 
 test("serves the page and the list", async (t) => {
   const { call, places } = await start(t);
-  assert.equal((await call("/")).headers.get("location"), "/demo.html");
-  assert.equal((await call("/demo.html")).status, 200);
+  assert.equal((await call("/")).status, 200);
+  assert.equal((await call("/demo.html?edit=1")).headers.get("location"), "/?edit=1");
   assert.deepEqual((await places())[0], { ...BASE[0], jerbertoRating: null, videoUrl: null, youtubeId: null, photo: null });
+});
+
+const jsonLd = (html) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(([, json]) => JSON.parse(json));
+
+test("search engines get the rated restaurants, their pages and the cities in the HTML", async (t) => {
+  const { call, places, save } = await start(t);
+  const read = async (path) => (await call(path)).text();
+  assert.match(await read("/"), /<section id="reviewedSection" hidden>/);
+  assert.equal((await places())[0].page, undefined); // no page before there is a review
+  assert.equal((await call("/mexican-food/san-diego")).status, 404); // too few places
+
+  await save("a", { name: "Al's </script><b>Tacos", jerbertoRating: 4.5, writtenReview: "Great $& <salsa>" });
+  const { page } = (await places())[0];
+  assert.match(page, /^\/restaurants\/als-script-b-tacos-san-diego-[0-9a-f]{8}$/);
+  const home = await read("/");
+  assert.ok(home.includes(`href="${page}"`) && home.includes('href="/mexican-food/san-diego"'));
+  assert.doesNotMatch(home, /<!-- (head|reviewed|cities) -->|<b>Tacos|hidden>\s*<h2>Jerberto/);
+
+  const html = await read(page);
+  assert.ok(html.includes("Great $&#38; &#60;salsa&#62;"));
+  assert.ok(html.includes(`<link rel="canonical" href="https://jerbertos.com${page}" />`));
+  assert.ok(html.includes("Beta Burritos")); // nearby
+  const restaurant = jsonLd(html).find((data) => data["@type"] === "Restaurant");
+  assert.equal(restaurant.address.streetAddress, "1 Main St");
+  assert.equal(restaurant.aggregateRating, undefined); // Google wants visitors' ratings there, not Jerberto's
+
+  const city = await read("/mexican-food/san-diego");
+  assert.ok(city.includes(`href="${page}"`) && !city.includes("Beta Burritos"));
+  const sitemap = await read("/sitemap.xml");
+  assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, url]) => url),
+    ["/", "/mexican-food/san-diego", page].map((path) => `https://jerbertos.com${path}`));
+
+  await save("a", { name: "Al's Tacos", jerbertoRating: 4.5 });
+  assert.equal((await call(page)).headers.get("location"), (await places())[0].page);
+  await save("a", { jerbertoRating: 4.5, hidden: true });
+  assert.equal((await call(page)).status, 404);
+});
+
+test("the site's other addresses lead to jerbertos.com, except for the API", async (t) => {
+  const { call } = await start(t);
+  // fetch can't set Host.
+  const get = (path) => new Promise((resolve, reject) => {
+    call("/robots.txt").then(({ url }) =>
+      http.get(new URL(path, url), { headers: { Host: "google-places-proxy-i3w5.onrender.com" } }, (res) => resolve(res.resume())).on("error", reject));
+  });
+  assert.equal((await get("/demo.html?edit=1")).headers.location, "https://jerbertos.com/demo.html?edit=1");
+  assert.equal((await get("/api/places")).statusCode, 200);
+});
+
+test("the home page opens even when the restaurants can't be loaded", async (t) => {
+  const { call, db } = await start(t);
+  db.fail = true;
+  t.mock.method(console, "error", () => {});
+  const response = await call("/");
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /id="suggestForm"/);
 });
 
 test("saved details win over the list, survive a restart, and hidden places are left out", async (t) => {
