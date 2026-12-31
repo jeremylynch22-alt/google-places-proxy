@@ -368,6 +368,15 @@ function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
     await savePlace(id, req, res);
   }));
 
+  // Leaves everything else about the restaurant as it is, so showing it again brings it all back.
+  app.put("/api/places/:id/hidden", editorOnly, handle("The change could not be saved", async (req, res) => {
+    const id = documentId(req.params.id);
+    const hidden = req.body?.hidden;
+    if (typeof hidden !== "boolean") throw new BadRequest("Hidden must be true or false.");
+    if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    res.json(publicPlace(await guide.save(id, { hidden })));
+  }));
+
   app.put("/api/photos/:id", editorOnly, express.raw({ type: "image/jpeg", limit: MAX_PHOTO_BYTES }), handle("The photo could not be saved", async (req, res) => {
     const id = documentId(req.params.id);
     const isJpeg = Buffer.isBuffer(req.body) && req.body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));

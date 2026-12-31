@@ -175,6 +175,28 @@ test("saved details win over the list, survive a restart, and hidden places are 
   assert.equal(editor.places.find(({ id }) => id === "b").hidden, true);
 });
 
+test("hiding a place takes it off every public page, and showing it brings everything back", async (t) => {
+  const { call, places, save } = await start(t);
+  await save("a", { jerbertoRating: 4.5, writtenReview: "Great salsa", videoUrl: "https://youtu.be/abcdefghijk" });
+  const before = await places();
+  const { page } = before[0];
+  const hide = (id, hidden) => call(`/api/places/${id}/hidden`, { method: "PUT", token: "secret", body: { hidden } });
+
+  assert.equal((await (await hide("a", true)).json()).hidden, true);
+  assert.deepEqual((await places()).map(({ id }) => id), ["b"]);
+  assert.equal((await call(page)).status, 404);
+  for (const path of ["/", "/sitemap.xml"]) assert.ok(!(await (await call(path)).text()).includes(page), path);
+
+  assert.equal((await hide("a", false)).status, 200);
+  assert.deepEqual(await places(), before);
+  assert.equal((await call(page)).status, 200);
+
+  assert.equal((await hide("b", true)).status, 200); // one Jerberto has never edited
+  assert.deepEqual((await places()).map(({ id }) => id), ["a"]);
+  assert.equal((await hide("a", "yes")).status, 400);
+  assert.equal((await hide("nowhere", true)).status, 404);
+});
+
 test("adds a restaurant that is not on the list", async (t) => {
   const { call, places } = await start(t);
   const { id, ...details } = { ...BASE[0], name: "New Place", lat: null, lng: null };
@@ -190,6 +212,7 @@ test("only the right password can see or change anything private", async (t) => 
     ["/api/editor", {}],
     ["/api/places", { method: "POST", body: BASE[0] }],
     ["/api/places/a", { method: "PUT", body: BASE[0] }],
+    ["/api/places/a/hidden", { method: "PUT", body: { hidden: true } }],
     ["/api/photos/a", { method: "PUT", body: JPEG, headers: { "Content-Type": "image/jpeg" } }],
     ["/api/photos/a", { method: "DELETE" }],
     ["/api/suggestions/x/photo", {}],

@@ -52,6 +52,7 @@ function showLogin() {
         localStorage.setItem("jerberto", "1"); // so count.js leaves out Jerberto's own visits
       } catch {} // the browser blocks storage
       setPlaces(editor.places);
+      updateHiddenFilter();
     });
   });
   tools.replaceChildren(form);
@@ -236,21 +237,53 @@ function createMatch(review) {
 function replacePlace(saved) {
   openForms.get(saved.id)?.remove();
   openForms.delete(saved.id);
-  setPlaces([...places.filter(({ id }) => id !== saved.id), saved]);
+  places = [...places.filter(({ id }) => id !== saved.id), saved];
+  updateHiddenFilter(); // before the list is drawn, because it can switch the filter off
+  setPlaces(places);
+}
+
+// A filter for finding hidden restaurants again. Only there while some are hidden.
+const hiddenOnly = element("input", { type: "checkbox" });
+const hiddenCount = element("span");
+const hiddenFilter = element("label", { className: "check", hidden: true }, hiddenOnly, hiddenCount);
+document.querySelector(".filters").append(hiddenFilter);
+hiddenOnly.addEventListener("change", filtersChanged);
+onlyHidden = () => hiddenOnly.checked;
+
+function updateHiddenFilter() {
+  const count = places.filter(({ hidden }) => hidden).length;
+  hiddenCount.textContent = `Only hidden places (${count})`;
+  hiddenFilter.hidden = !count;
+  if (!count) hiddenOnly.checked = false;
+}
+
+function createHideButton(place, controls, message) {
+  const button = quietButton(place.hidden ? "Show" : "Hide", () => attempt(controls, message, "Saving...", async () => {
+    replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}/hidden`, "PUT", { hidden: !place.hidden }));
+    document.querySelector(`[data-hide="${place.id}"]`)?.focus({ preventScroll: true }); // the button that was pressed is gone
+  }));
+  button.dataset.hide = place.id;
+  button.setAttribute("aria-label", place.hidden ? `Show ${place.name} to visitors` : `Hide ${place.name} from visitors`);
+  return button;
 }
 
 function addControls(place, holder) {
-  if (place.hidden) holder.append(element("strong", { textContent: "Hidden from visitors" }));
+  holder.classList.toggle("hidden-place", Boolean(place.hidden));
   const form = openForms.get(place.id);
+  const controls = element("div", { className: "edit-controls" });
+  if (place.hidden) controls.append(element("strong", { textContent: "Hidden from visitors" }));
+  holder.append(controls);
   if (form) return holder.append(form);
-  holder.append(quietButton("Edit", () => {
+  const message = element("p");
+  message.setAttribute("role", "status");
+  controls.append(quietButton("Edit", () => {
     const close = () => {
       openForms.delete(place.id);
       render();
     };
     openForms.set(place.id, createPlaceForm(place, { onClose: close }));
     render();
-  }));
+  }), createHideButton(place, controls, message), message);
 }
 
 function parsePosition(text) {
