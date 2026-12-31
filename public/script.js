@@ -41,7 +41,12 @@ async function requestJson(url, options) {
 function setPlaces(list) {
   places = list.sort((a, b) => a.name.localeCompare(b.name));
   loaded = true;
+  $("placeNames").replaceChildren(...places.map((place) => element("option", { value: placeLabel(place) })));
   render();
+}
+
+function placeLabel({ name, address }) {
+  return address ? `${name}, ${address}` : name;
 }
 
 function isReviewed(place) {
@@ -309,8 +314,64 @@ async function openMap() {
   }
 }
 
-// Suggestions
+// Suggestions and visitors' photos
 
+const PHOTO_SIZE = 1000; // pixels, longest side
+const MAX_PHOTO_BYTES = 600_000;
+
+// A smaller JPEG, which also leaves out the location a phone stores in its photos.
+async function shrinkPhoto(file) {
+  const picture = await createImageBitmap(file).catch(() => {
+    throw new Error("That photo can't be opened here. Try a JPEG or PNG.");
+  });
+  const scale = Math.min(1, PHOTO_SIZE / Math.max(picture.width, picture.height));
+  const canvas = element("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#FFF6E8"; // behind transparent pictures
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  let jpeg;
+  for (const quality of [0.8, 0.6, 0.4]) {
+    jpeg = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (jpeg && jpeg.size <= MAX_PHOTO_BYTES) return jpeg;
+  }
+  throw new Error("That photo can't be made small enough. Try another one.");
+}
+
+function toBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => resolve(reader.result.split(",")[1]));
+    reader.addEventListener("error", () => reject(new Error("That photo can't be read. Try another one.")));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function suggestedPlace() {
+  return places.find((place) => placeLabel(place) === $("suggestForm").elements.name.value);
+}
+
+// A restaurant on the list needs a photo instead of an address.
+function updateSuggestForm() {
+  const { area, photo, photoRights } = $("suggestForm").elements;
+  const listed = Boolean(suggestedPlace());
+  const [file] = photo.files;
+  $("suggestListed").hidden = !listed;
+  $("suggestArea").hidden = listed;
+  area.required = !listed;
+  photo.required = listed;
+  $("suggestPhotoLabel").textContent = listed ? "Your photo" : "Your photo (optional)";
+  $("suggestPhotoDetails").hidden = !file;
+  photoRights.required = Boolean(file);
+}
+
+$("suggestForm").addEventListener("input", updateSuggestForm);
+$("suggestForm").elements.photo.addEventListener("change", ({ target }) => {
+  URL.revokeObjectURL($("suggestPreview").src);
+  $("suggestForm").elements.photoRights.checked = false; // each photo needs its own yes
+  if (target.files[0]) $("suggestPreview").src = URL.createObjectURL(target.files[0]);
+  updateSuggestForm();
+});
 $("suggestForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
@@ -318,12 +379,21 @@ $("suggestForm").addEventListener("submit", async (event) => {
   button.disabled = true;
   $("suggestStatus").textContent = "Sending...";
   try {
+    const { name, area, note, website, photo, photoRights } = form.elements;
+    const suggestion = { name: name.value, area: area.value, note: note.value, website: website.value };
+    const listed = suggestedPlace();
+    if (listed) suggestion.placeId = listed.id;
+    if (photo.files[0]) {
+      suggestion.photo = await toBase64(await shrinkPhoto(photo.files[0]));
+      suggestion.photoRights = photoRights.checked;
+    }
     await requestJson("/api/suggestions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      body: JSON.stringify(suggestion),
     });
     form.reset();
+    updateSuggestForm();
     $("suggestStatus").textContent = "Thanks! Jerberto will take a look.";
   } catch (err) {
     $("suggestStatus").textContent = err.message;

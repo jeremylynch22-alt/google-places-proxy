@@ -58,15 +58,23 @@
     <p id="status" class="message" role="status">Loading restaurants...</p>
 
     <section class="suggest" id="suggest">
-      <h2>Know a place we’re missing?</h2>
-      <p>Tell Jerberto about a restaurant or a new location. If it checks out, it goes on the list.</p>
+      <h2>Know a place we’re missing? Got a photo?</h2>
+      <p>Suggest a restaurant, or send a photo of one that’s already on the list. Jerberto checks everything before it goes on the site.</p>
       <form id="suggestForm">
-        <label>Restaurant <input name="name" maxlength="100" required /></label>
-        <label>Address or area <input name="area" maxlength="200" required /></label>
+        <label>Restaurant <input name="name" maxlength="320" list="placeNames" autocomplete="off" placeholder="Start typing its name" required /></label>
+        <datalist id="placeNames"></datalist>
+        <p id="suggestListed" class="hint" hidden>It’s on the list. Add your photo below.</p>
+        <label id="suggestArea">Address or area <input name="area" maxlength="200" required /></label>
         <label>What should Jerberto try? (optional) <textarea name="note" maxlength="500" rows="3"></textarea></label>
+        <label><span id="suggestPhotoLabel">Your photo (optional)</span> <input type="file" name="photo" accept="image/*" /></label>
+        <div id="suggestPhotoDetails" hidden>
+          <img id="suggestPreview" alt="Your photo" />
+          <label class="check"><input type="checkbox" name="photoRights" /> <span>I took this photo or own the rights to it, and I agree to the <a href="terms.html#photos" target="_blank">photo terms</a>. Jerberto’s may use it for free, including to make money.</span></label>
+          <p class="hint">We remove the photo’s hidden location and camera details. Please avoid photos where people can be recognized.</p>
+        </div>
         <label class="trap" aria-hidden="true">Leave this empty <input name="website" tabindex="-1" autocomplete="off" /></label>
         <p class="hint">Please don’t include personal details. See the <a href="privacy.html">privacy page</a>.</p>
-        <button>Send suggestion</button>
+        <button>Send to Jerberto</button>
         <p id="suggestStatus" role="status"></p>
       </form>
     </section>
