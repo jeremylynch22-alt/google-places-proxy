@@ -164,7 +164,7 @@ function page({ crumbs, name, content, data = [], ...details }) {
   <footer>
     <p>Restaurant list from <a href="/terms.html#credits">Overture Maps Foundation and County of San Diego permits</a>, edited by Jerberto.</p>
     <nav aria-label="Social media"><a href="https://www.instagram.com/sdjerbertos/">Instagram</a> <a href="https://www.youtube.com/@sdjerbertos">YouTube</a></nav>
-    <nav aria-label="Site"><a href="/">All restaurants</a> <a href="/terms.html">Terms</a> <a href="/privacy.html">Privacy</a> <a href="/money.html">How we make money</a></nav>
+    <nav aria-label="Site"><a href="/">All restaurants</a> <a href="/ratings.html">How ratings work</a> <a href="/terms.html">Terms</a> <a href="/privacy.html">Privacy</a> <a href="/money.html">How we make money</a></nav>
   </footer>
 </body>
 </html>

@@ -191,6 +191,8 @@ function showRate(place) {
   if (!user.confirmed) return showConfirm();
   const own = user.ratings[place.id];
   const rating = field("Your rating, from 0 to 5", { type: "number", inputMode: "decimal", min: 0, max: 5, step: 0.1, value: own ?? "", placeholder: "For example 4.5" });
+  const rule = element("p", { id: "ratingRule" }, "Rate just the food, whatever you ordered. ", element("a", { href: "ratings.html", target: "_blank", textContent: "How ratings work" }));
+  rating.input.setAttribute("aria-describedby", rule.id);
   const save = async (value) => {
     let visitorRating;
     try {
@@ -214,7 +216,7 @@ function showRate(place) {
   if (own !== undefined) {
     form.querySelector(".actions").append(plainButton("Remove my rating", () => run(form, form.lastElementChild, "Removing...", () => save(null))));
   }
-  const dialog = showDialog(`Rate ${place.name}`, form);
+  const dialog = showDialog(`Rate ${place.name}`, rule, form);
 }
 
 function showAccount() {
