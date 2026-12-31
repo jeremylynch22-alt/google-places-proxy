@@ -5,7 +5,8 @@ const { AccountError, SESSION_LENGTH } = require("./accounts");
 const regionToZips = require("./regionToZips");
 const { cleanJpeg } = require("./jpeg");
 const { createLimiter } = require("./limiter");
-const { SITE, cityPage, homePage, pagePath, restaurantPage, sitemap } = require("./pages");
+const { SITE, cityPage, homePage, pagePath, pagePaths, restaurantPage, sitemap } = require("./pages");
+const { isRobot } = require("./visits");
 const { isShort, videoStill, youtubeId } = require("./youtube");
 
 const COUNTY = { south: 32.5, north: 33.6, west: -117.7, east: -116.0 };
@@ -16,6 +17,8 @@ const MAX_VISITOR_PHOTO_SIDE = 1000; // pixels; the page makes photos this small
 
 // The site's other addresses. Search engines should only see one.
 const OTHER_HOSTS = new Set(["google-places-proxy-i3w5.onrender.com", "www.jerbertos.com"]);
+
+const LEGAL_PAGES = ["/terms.html", "/privacy.html"];
 
 const SESSION_COOKIE = "__Host-session"; // browsers only accept this name over HTTPS and from this exact site
 
@@ -116,7 +119,7 @@ function publicPlace(place) {
 }
 
 // Without accounts, the site works but nobody can sign up or rate.
-function createApp({ guide, accounts = null, adminToken, fetch }) {
+function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
   const app = express();
   const suggestionLimit = createLimiter({ perVisitor: 5, total: 60 });
   const passwordLimit = createLimiter({ perVisitor: 20, total: Infinity });
@@ -124,6 +127,7 @@ function createApp({ guide, accounts = null, adminToken, fetch }) {
   const signInLimit = createLimiter({ perVisitor: 20, total: Infinity });
   const emailLimit = createLimiter({ perVisitor: 5, total: 30 }); // Firebase allows 150 password resets a day
   const ratingLimit = createLimiter({ perVisitor: 120, total: Infinity });
+  const viewLimit = createLimiter({ perVisitor: 200, total: Infinity });
   // Render's proxy sets this header. It is only counted in memory, never saved.
   const visitor = (req) => req.get("cf-connecting-ip") || req.ip;
 
@@ -215,6 +219,21 @@ function createApp({ guide, accounts = null, adminToken, fetch }) {
   app.get("/api/places", handle("The restaurants could not be loaded", async (req, res) => {
     res.set("Cache-Control", "no-cache"); // ask each time, but send it again only if it changed
     res.json({ places: await publicPlaces() });
+  }));
+
+  // Sent by public/count.js. The answer is always the same, because the page doesn't need one.
+  app.post("/api/visits", handle("The visit could not be counted", async (req, res) => {
+    const { path: page, from } = req.body || {};
+    const isPerson = !isRobot(req.get("User-Agent")) && typeof from === "string" && !viewLimit.isFull(visitor(req));
+    if (isPerson && (LEGAL_PAGES.includes(page) || pagePaths(await publicPlaces()).includes(page))) {
+      viewLimit.add(visitor(req));
+      visits.add(page, from === req.hostname ? null : from);
+    }
+    res.status(204).end();
+  }));
+
+  app.get("/api/visits", editorOnly, handle("The visitor numbers could not be loaded", async (req, res) => {
+    res.json(await visits.report());
   }));
 
   app.get("/api/photos/:id", handle("The photo could not be loaded", async (req, res) => {

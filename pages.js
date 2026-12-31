@@ -146,6 +146,7 @@ function page({ crumbs, name, content, data = [], ...details }) {
   <link rel="preload" href="/fonts/passion-one-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/legal.css" />
+  <script src="/count.js" defer></script>
 </head>
 <body>
   <header class="hero legal-hero">
@@ -268,13 +269,17 @@ function restaurantPage(places, slugAndHash, { canRate }) {
   return { html };
 }
 
+// Every page made here.
+function pagePaths(places) {
+  return ["/", ...[...citiesOf(places).values()].map((city) => city.path), ...places.flatMap(({ page: url }) => url || [])];
+}
+
 function sitemap(places) {
-  const paths = ["/", ...[...citiesOf(places).values()].map((city) => city.path), ...places.flatMap(({ page: url }) => url || [])];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${paths.map((url) => `<url><loc>${SITE}${url}</loc></url>`).join("\n")}
+${pagePaths(places).map((url) => `<url><loc>${SITE}${url}</loc></url>`).join("\n")}
 </urlset>
 `;
 }
 
-module.exports = { SITE, cityPage, homePage, pagePath, restaurantPage, sitemap };
+module.exports = { SITE, cityPage, homePage, pagePath, pagePaths, restaurantPage, sitemap };
