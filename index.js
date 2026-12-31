@@ -1,4 +1,5 @@
 const admin = require("firebase-admin");
+const { createAccounts } = require("./accounts");
 const { createApp } = require("./app");
 const restaurants = require("./data/restaurants.json");
 const { createGuide } = require("./guide");
@@ -6,8 +7,12 @@ const { createGuide } = require("./guide");
 if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("Missing FIREBASE_SERVICE_ACCOUNT");
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 
+const db = admin.firestore();
+const guide = createGuide({ db, restaurants });
+const apiKey = process.env.FIREBASE_WEB_API_KEY;
 const app = createApp({
-  guide: createGuide({ db: admin.firestore(), restaurants }),
+  guide,
+  accounts: apiKey ? createAccounts({ auth: admin.auth(), db, guide, apiKey }) : null,
   adminToken: process.env.ADMIN_TOKEN,
 });
 

@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { createAccounts } = require("../accounts");
 const { createApp } = require("../app");
 const { createGuide } = require("../guide");
 const { cleanJpeg } = require("../jpeg");
@@ -9,7 +10,7 @@ const regionToZips = require("../regionToZips");
 const restaurants = require("../data/restaurants.json");
 const excluded = require("../data/excluded.json");
 const included = require("../data/included.json");
-const { fakeDb } = require("./fakes");
+const { fakeAuth, fakeDb } = require("./fakes");
 
 const BASE = [
   { id: "a", name: "Alpha Tacos", address: "1 Main St, San Diego, CA 92101", region: "Central", lat: 32.71, lng: -117.16 },
@@ -33,14 +34,17 @@ function visitorJpeg({ width = 800, extra = [], end = [0xff, 0xd9] } = {}) {
   ]);
 }
 
-async function start(t, { data, adminToken = "secret" } = {}) {
+async function start(t, { data, adminToken = "secret", withAccounts = true } = {}) {
   const db = fakeDb(data);
   const stills = [];
   const fetchStill = async (url) => {
     stills.push(url);
     return url.includes("missing") ? new Response("", { status: 404 }) : new Response(STILL);
   };
-  const server = createApp({ guide: createGuide({ db, restaurants: BASE }), adminToken, fetch: fetchStill }).listen(0);
+  const firebase = fakeAuth();
+  const guide = createGuide({ db, restaurants: BASE });
+  const accounts = withAccounts ? createAccounts({ ...firebase, db, guide, apiKey: "web-key" }) : null;
+  const server = createApp({ guide, accounts, adminToken, fetch: fetchStill }).listen(0);
   t.after(() => server.close());
   const call = (path, { method = "GET", body, token, headers = {} } = {}) =>
     fetch(`http://127.0.0.1:${server.address().port}${path}`, {
@@ -56,7 +60,17 @@ async function start(t, { data, adminToken = "secret" } = {}) {
   const places = async () => (await (await call("/api/places")).json()).places;
   const save = (id, changes, token = "secret") =>
     call(`/api/places/${id}`, { method: "PUT", token, body: { ...BASE.find((place) => place.id === id), ...changes } });
-  return { db, call, places, save, stills };
+  // A visitor's browser, which keeps its cookie.
+  const browser = () => {
+    let cookie = "";
+    return async (path, method, body) => {
+      const response = await call(path, { method, body, headers: { Cookie: `other=1; ${cookie}`, "CF-Connecting-IP": crypto.randomUUID() } });
+      const set = response.headers.get("set-cookie");
+      if (set) cookie = set.split(";")[0];
+      return { status: response.status, set, ...(await response.json()) };
+    };
+  };
+  return { db, call, places, save, stills, firebase, browser };
 }
 
 test("the restaurant list is complete, valid and holds nothing private", () => {
@@ -294,6 +308,100 @@ test("visitor photos need permission, a real picture and room", async (t) => {
   db.data.suggestionPhotos = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`old-${i}`, {}]));
   assert.equal((await send()).status, 503);
   assert.equal((await send({ placeId: undefined, photo: undefined, name: "Tacos", area: "Vista" })).status, 201); // no photo, so still welcome
+});
+
+const ANA = { username: "Ana_1", email: "ana@example.com", password: "long enough" };
+
+test("a visitor signs up, confirms the address, rates, changes it and takes it back", async (t) => {
+  const { browser, places, firebase, db, save } = await start(t);
+  const ana = browser();
+  const rating = async () => (await places())[0].visitorRating;
+  const rate = (value, id = "a") => ana(`/api/places/${id}/rating`, "PUT", { rating: value });
+  assert.equal((await rate(4)).status, 401);
+  const signedUp = await ana("/api/account", "POST", ANA);
+  assert.match(signedUp.set, /^__Host-session=.*; Path=\/;.* HttpOnly; Secure; SameSite=Strict$/);
+  assert.deepEqual(signedUp.user, { username: "Ana_1", ratings: {}, confirmed: false });
+  assert.equal((await rate(4)).status, 403);
+  await ana("/api/account/confirmation", "POST");
+  assert.deepEqual(firebase.emails, [["VERIFY_EMAIL", ANA.email], ["VERIFY_EMAIL", ANA.email]]);
+  [...firebase.users.values()][0].emailVerified = true;
+
+  assert.deepEqual((await rate(4.3)).visitorRating, { average: 4.3, count: 1 });
+  assert.deepEqual((await rate(0)).visitorRating, { average: 0, count: 1 });
+  await rate(4.5);
+  await save("a", { jerbertoRating: 2 }); // doesn't touch the visitors' ratings
+  assert.deepEqual(await rating(), { average: 4.5, count: 1 });
+  for (const bad of [5.1, -1, 4.55, "4", undefined]) assert.equal((await rate(bad)).status, 400, String(bad));
+  assert.equal((await rate(4, "nope")).status, 404);
+  await save("b", { hidden: true });
+  assert.equal((await rate(4, "b")).status, 404);
+  assert.deepEqual((await ana("/api/account", "GET")).user, { username: "Ana_1", ratings: { a: 4.5 }, confirmed: true });
+  assert.equal((await rate(null)).visitorRating, null);
+  assert.equal(await rating(), undefined);
+  assert.doesNotMatch(JSON.stringify(db.data), /long enough|example\.com/);
+});
+
+test("averages several visitors, and deleting an account removes its ratings", async (t) => {
+  const { browser, places, firebase, db } = await start(t);
+  const visitors = [];
+  for (const [name, value] of [["one", 5], ["two", 4], ["three", 3.3]]) {
+    const visitor = browser();
+    await visitor("/api/account", "POST", { ...ANA, username: name, email: `${name}@example.com` });
+    firebase.users.forEach((user) => (user.emailVerified = true));
+    await visitor("/api/places/a/rating", "PUT", { rating: value });
+    visitors.push(visitor);
+  }
+  assert.deepEqual((await places())[0].visitorRating, { average: 4.1, count: 3 });
+  assert.equal((await visitors[0]("/api/account", "DELETE")).status, 200);
+  assert.deepEqual((await places())[0].visitorRating, { average: 3.65, count: 2 });
+  assert.equal((await visitors[0]("/api/account", "GET")).user, null);
+  assert.deepEqual([firebase.users.size, Object.keys(db.data.usernames)], [2, ["two", "three"]]);
+});
+
+test("signs in with a username or email address, and out again", async (t) => {
+  const { browser, call, firebase } = await start(t);
+  await browser()("/api/account", "POST", ANA);
+  const signIn = (login, password = ANA.password) => browser()("/api/session", "POST", { login, password });
+  assert.equal((await signIn("ANA_1")).user.username, "Ana_1");
+  assert.equal((await signIn(ANA.email)).status, 200);
+  const wrong = await Promise.all([signIn("ana_1", "wrong"), signIn("nobody"), signIn("no@example.com"), signIn("a/b"), signIn("__x__")]);
+  assert.deepEqual(new Set(wrong.map(({ status, error }) => `${status} ${error}`)).size, 1);
+  assert.equal(wrong[0].status, 401);
+  const visitor = browser();
+  await visitor("/api/session", "POST", { login: "ana_1", password: ANA.password });
+  await visitor("/api/session", "DELETE");
+  assert.equal((await visitor("/api/account", "GET")).user, null);
+
+  const reset = (email) => browser()("/api/account/reset", "POST", { email });
+  assert.deepEqual(await reset(ANA.email), await reset("nobody@example.com"));
+  assert.deepEqual(firebase.emails.at(-1), ["PASSWORD_RESET", ANA.email]);
+  const guess = () => call("/api/session", { method: "POST", body: { login: "ana_1", password: "guess" }, headers: { "CF-Connecting-IP": "9.9.9.9" } });
+  for (let i = 0; i < 20; i++) assert.equal((await guess()).status, 401);
+  assert.equal((await guess()).status, 429);
+});
+
+test("rejects bad sign-ups and leaves nothing behind", async (t) => {
+  const { browser, firebase, db } = await start(t);
+  const signUp = (changes) => browser()("/api/account", "POST", { ...ANA, ...changes });
+  for (const bad of [{ username: "ab" }, { username: "a b c" }, { username: "__x__" }, { username: "x".repeat(21) }, { email: "ana" }, { email: null }, { password: "short" }, { password: 5 }]) {
+    assert.equal((await signUp(bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual([firebase.users.size, db.data], [0, {}]);
+  assert.equal((await signUp()).status, 200);
+  assert.equal((await signUp({ username: "ANA_1", email: "other@example.com" })).status, 409);
+  assert.equal((await signUp({ username: "other" })).status, 409);
+  // Two people taking the same name at the same moment.
+  const both = await Promise.all([signUp({ username: "same", email: "x@example.com" }), signUp({ username: "same", email: "y@example.com" })]);
+  assert.deepEqual(both.map(({ status }) => status).sort(), [200, 409]);
+  assert.deepEqual([firebase.users.size, Object.keys(db.data.users).length], [2, 2]);
+});
+
+test("without the Firebase key, accounts are closed and the rest works", async (t) => {
+  const { browser, places } = await start(t, { withAccounts: false });
+  assert.deepEqual((await browser()("/api/account", "GET")).available, false);
+  assert.equal((await browser()("/api/account", "POST", ANA)).status, 503);
+  assert.equal((await browser()("/api/places/a/rating", "PUT", { rating: 4 })).status, 503);
+  assert.equal((await places()).length, 2);
 });
 
 test("cleaning a photo removes everything but the picture", () => {

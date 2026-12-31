@@ -138,9 +138,17 @@ button {
   color: inherit;
 }
 
-#toggleView {
-  display: block;
+.hero-buttons {
+  position: relative; /* above the logo, which moves up beside them on phones */
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  width: fit-content;
   margin-left: auto;
+}
+
+.hero-buttons button {
   min-height: 44px;
   padding: 0 20px;
   border-radius: 10px;
@@ -148,6 +156,15 @@ button {
   color: var(--brown);
   font-weight: 700;
   white-space: nowrap;
+}
+
+.hero-buttons #accountButton {
+  max-width: 190px;
+  overflow: hidden;
+  border: 2px solid var(--cream);
+  background: transparent;
+  color: var(--cream);
+  text-overflow: ellipsis;
 }
 
 /* Straight stripes on top, scallops hanging below them. */
@@ -372,6 +389,34 @@ main {
   margin: 14px 0 0;
   padding-top: 14px;
   border-top: 3px dotted var(--brown);
+}
+
+/* Visitors' average, kept smaller than Jerberto's Rating */
+.visitors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  font-size: 15px;
+}
+
+.card .visitors {
+  margin-top: 14px;
+  padding-top: 6px;
+  border-top: 3px dotted var(--brown);
+}
+
+.row .visitors {
+  grid-column: 2 / -1;
+}
+
+.visitors button, .account-dialog .plain {
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 /* Jerberto's Rating, inside the magnifying glass from the logo */
@@ -624,6 +669,68 @@ footer nav a {
   overflow-y: auto;
 }
 
+/* Accounts and visitors' ratings */
+
+.account-dialog {
+  width: min(92vw, 440px);
+  max-width: none;
+  padding: 18px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--cream);
+  color: var(--brown);
+}
+
+.account-dialog p {
+  margin: 0 0 12px;
+}
+
+.account-dialog a {
+  color: inherit;
+}
+
+.account-dialog label {
+  display: block;
+  font-weight: 600;
+}
+
+.account-dialog input {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 4px 0 14px;
+  padding: 0 14px;
+  border: 2px solid var(--brown);
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--brown);
+}
+
+.account-dialog .main {
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 10px;
+  background: var(--red);
+  color: var(--cream);
+  font-weight: 700;
+}
+
+.account-dialog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+.account-dialog [role="status"] {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.account-dialog [role="status"]:empty {
+  display: none;
+}
+
 /* Video review */
 
 .video-dialog {
@@ -636,7 +743,7 @@ footer nav a {
   color: var(--brown);
 }
 
-.video-dialog::backdrop {
+.video-dialog::backdrop, .account-dialog::backdrop {
   background: rgba(51, 26, 8, 0.86);
 }
 
@@ -814,11 +921,20 @@ footer nav a {
     flex-direction: column;
     align-items: flex-start;
     gap: 16px;
-    margin-top: -44px; /* beside the map button */
+    margin-top: -44px; /* beside the buttons */
   }
 
   .hero-mark {
     width: 128px;
+  }
+
+  .hero-buttons {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+  }
+
+  .hero-buttons:has(#accountButton:not([hidden])) + .brand {
+    margin-top: -98px;
   }
 
   .hero p {

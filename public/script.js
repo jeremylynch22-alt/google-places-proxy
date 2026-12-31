@@ -24,6 +24,7 @@ let loaded = false;
 let showWholeMenu = false;
 let othersShown = PAGE_SIZE;
 let addEditControls = () => {}; // set by edit.js
+let createVisitorRating = () => ""; // set by accounts.js
 
 function element(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -155,7 +156,7 @@ function createCard(place) {
   }
   const [buttons, ...review] = createReviews(place);
   const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"), buttons);
-  const body = element("div", { className: "card-body" }, top, bottom, ...review);
+  const body = element("div", { className: "card-body" }, top, bottom, ...review, createVisitorRating(place));
   const card = element("article", { className: "card" }, createPhoto(place), body);
   addEditControls(place, body);
   return card;
@@ -168,7 +169,8 @@ function createRow(place) {
     { className: "row" },
     createPhoto(place),
     element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region })),
-    mapsLink(place)
+    mapsLink(place),
+    createVisitorRating(place)
   );
   addEditControls(place, row);
   return row;
@@ -272,7 +274,7 @@ async function createMap() {
 
 function showPopup(place) {
   const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), mapsLink(place, "maps-link", "See it on Google Maps"));
-  content.append(...createReviews(place));
+  content.append(...createReviews(place), createVisitorRating(place));
   map.easeTo({ center: [place.lng, place.lat] }); // so the popup fits on a phone
   new maplibregl.Popup({ className: "map-popup", anchor: "bottom", offset: place.jerbertoRating === null ? 8 : 26, maxWidth: "280px" })
     .setLngLat([place.lng, place.lat])
