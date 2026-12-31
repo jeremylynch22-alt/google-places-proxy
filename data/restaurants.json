@@ -303,7 +303,7 @@
 {"id":"d195b46b-6bd5-4148-9abc-68baf6fab67e","name":"El Michoacan Restaurant","address":"780 Main St H, Ramona, CA 92065","region":"North Inland","lat":33.04357,"lng":-116.86514},
 {"id":"8780f943-14f3-4da6-8d4f-0915a72dae29","name":"El Mundo de Mariscos","address":"2936 Oceanside Blvd, Oceanside, CA 92054","region":"North Coastal","lat":33.20197,"lng":-117.3397},
 {"id":"139a8bcb-8e05-4094-a471-5c275055cad5","name":"El Nopalito Restaurant","address":"582 Santa Fe Dr, Encinitas, CA 92024","region":"North Coastal","lat":33.03672,"lng":-117.27968},
-{"id":"d072c963-5325-4dfe-a997-c579845f92bd","name":"El Nuevo Cabron","address":"1185 E Main St, El Cajon, CA 92021","region":"East","lat":32.79465,"lng":-116.94116},
+{"id":"d072c963-5325-4dfe-a997-c579845f92bd","name":"El Nuevo CaBron","address":"1185 E Main St, El Cajon, CA 92021","region":"East","lat":32.79465,"lng":-116.94116},
 {"id":"654f70d3-9a7a-438a-9f90-fb713ca4f1f9","name":"El Nuevo Milenio","address":"2323 Division St, National City, CA 91950","region":"South","lat":32.6897,"lng":-117.08596},
 {"id":"d0106c37-f1dd-4c84-aee8-333ffedfcd50","name":"El Paisa Fresh Mexican Grill","address":"2494 Imperial Ave, San Diego, CA 92102","region":"Central","lat":32.70657,"lng":-117.14042},
 {"id":"33c85d97-a364-4055-8cd0-512efcbb41c1","name":"El Paisa Mexican Food","address":"250 Woodward Ave, Escondido, CA 92025","region":"North Inland","lat":33.1251,"lng":-117.08666},

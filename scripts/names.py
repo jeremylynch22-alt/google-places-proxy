@@ -11,7 +11,7 @@ import json, pathlib, re
 SMALL = {"de", "del", "y", "e", "a", "and", "of", "at", "by", "on", "to"}
 ARTICLES = {"el", "la", "los", "las"}  # small only after "de" and "a", as in "Vuelve a la Vida"
 # Words with capitals of their own.
-FIXED = {word.lower(): word for word in ("TJ", "JJ", "PB", "PQ", "SD", "BC", "USA", "MXN", "II", "SOVA", "Seafood", "Cabron")}
+FIXED = {word.lower(): word for word in ("TJ", "JJ", "PB", "PQ", "SD", "BC", "USA", "MXN", "II", "SOVA", "Seafood")}
 # Names that the rules get wrong: they hold a place's name, a tagline or a brand's own style.
 NAMES = {name.lower(): name for name in (
     "Agave Del Mar", "Tamarindo Del Mar", "El Toro Del Cerro", "Mario's de La Mesa",
