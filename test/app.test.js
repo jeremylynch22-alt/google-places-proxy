@@ -6,6 +6,7 @@ const { createLimiter } = require("../limiter");
 const { youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
 const restaurants = require("../data/restaurants.json");
+const excluded = require("../data/excluded.json");
 const { fakeDb } = require("./fakes");
 
 const BASE = [
@@ -50,6 +51,11 @@ test("the restaurant list is complete, valid and holds nothing private", () => {
     assert.match(place.id, /^[\w-]+$/);
     assert.doesNotMatch(place.name + place.address, /\(?\d{3}\)?[ -.]\d{3}[ -.]\d{4}/); // phone numbers
   }
+});
+
+test("places left off by hand stay off the list", () => {
+  const listed = new Set(restaurants.map(({ id }) => id));
+  assert.deepEqual(excluded.filter(({ id }) => listed.has(id)), []);
 });
 
 test("serves the page and the list", async (t) => {

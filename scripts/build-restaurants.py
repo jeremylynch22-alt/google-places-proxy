@@ -11,7 +11,7 @@ current permits, without owners, are downloaded from the County.
 A place is listed when it has a current county restaurant permit and is Mexican according to
 Overture Maps or the CSV file, or when Overture is nearly certain it is open and the County
 has no ended permit for it. Overture entries that came from Foursquare are skipped, because its
-license adds terms.
+license adds terms. data/excluded.json lists places that were checked by hand and left off.
 """
 import collections, csv, difflib, json, pathlib, re, statistics, subprocess, sys, unicodedata, urllib.parse, urllib.request
 import pyarrow as pa, pyarrow.compute as pc, pyarrow.fs as fs, pyarrow.parquet as pq
@@ -140,6 +140,7 @@ def main():
         ["node", "-p", f"JSON.stringify(require({json.dumps(str(ROOT / 'regionToZips.js'))}))"]))
     region_of = {zip_code: region for region, codes in regions.items() for zip_code in codes}
     overture = overture_places()
+    excluded = {place["id"] for place in json.loads((ROOT / "data" / "excluded.json").read_text())}
     picked = record_ids(sys.argv[1])
     permits = [permit for permit in county_permits() if permit["zip"] in region_of]
     allowed = {permit["id"]: permit for permit in permits if permit.get("active") and permit["status"] != "Expired"}
@@ -156,8 +157,9 @@ def main():
     result, used, taken = [], set(), collections.defaultdict(list)
 
     def add(id_, name, address, city, zip_code, lat, lng):
-        names = taken[street_key({"address": address, "zip": zip_code})]
-        if SKIP.search(name) or any(nearly_same(name, other) for other in names):
+        # Without the ZIP code, because the two sources sometimes disagree on it.
+        names = taken[street_key({"address": address, "zip": zip_code})[0]]
+        if id_ in excluded or SKIP.search(name) or any(nearly_same(name, other) for other in names):
             return
         names.append(name)
         result.append({"id": id_, "name": name, "address": f"{address}, {city}, CA {zip_code}",

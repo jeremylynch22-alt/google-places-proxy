@@ -1,7 +1,7 @@
 # Restaurant list
 
 `restaurants.json` is the guide's starting list, made by `scripts/build-restaurants.py`. Changes made on the
-site's editing page are kept in Firestore, not here.
+site's editing page are kept in Firestore, not here. `excluded.json` lists places checked by hand and left off.
 
 - **Overture Maps Foundation**, https://overturemaps.org, places release 2026-12-16.0: names, addresses and map
   positions, under the Community Data License Agreement Permissive 2.0 (`CDLA-Permissive-2.0.txt`). We chose the
