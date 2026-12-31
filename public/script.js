@@ -14,6 +14,7 @@ let showAllFavorites = false;
 let othersPage = 1;
 let chosenLetter = null; // the one a visitor jumped to on this page
 let addEditControls = () => {}; // set by edit.js
+let onlyHidden = () => false; // set by edit.js
 let createVisitorRating = () => ""; // set by accounts.js
 
 function element(tag, props = {}, ...children) {
@@ -47,6 +48,7 @@ function visiblePlaces() {
   return places.filter((place) => {
     if (region !== "All" && place.region !== region) return false;
     if (reviewedOnly && !isReviewed(place)) return false;
+    if (onlyHidden() && !place.hidden) return false;
     const text = simplify(`${place.name} ${place.address}`);
     return words.every((word) => text.includes(word));
   });

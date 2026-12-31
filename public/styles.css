@@ -1200,14 +1200,25 @@ a.watch {
   cursor: pointer;
 }
 
-.hidden-place {
-  opacity: 0.6;
+.edit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
 }
 
-.row > .quiet {
+.edit-controls strong {
+  flex-basis: 100%;
+}
+
+.row > .edit-controls {
   grid-column: 2 / -1;
-  justify-self: start;
-  margin-top: 8px;
+}
+
+/* The controls and an open form stay easy to read. */
+.hidden-place > :not(.edit-controls, .edit-form) {
+  opacity: 0.5;
 }
 
 .edit-form button {
