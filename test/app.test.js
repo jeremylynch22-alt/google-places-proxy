@@ -558,6 +558,7 @@ test("labels paid product links, and only those", async (t) => {
   const cards = html.split('<article class="card">').slice(1);
   assert.ok(cards.length > 0);
   for (const card of cards) assert.equal(card.includes('rel="sponsored noopener"'), card.includes("<span>Paid link</span>"));
+  for (const link of html.match(/https:\/\/www\.amazon\.com[^"]*/g)) assert.match(link, /\?tag=jerbertos-20$/);
   assert.match(html, /link marked “Paid link”, Jerberto’s earns a commission/);
 });
 
