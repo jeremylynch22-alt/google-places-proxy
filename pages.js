@@ -9,6 +9,21 @@ const { drawingFor, isReviewed, simplify } = require("./public/shared");
 
 const SITE = "https://jerbertos.com";
 const HOME = fs.readFileSync(path.join(__dirname, "pages/home.html"), "utf8");
+// The menu at the top. The pages in public/ hold the same one, and a test compares them.
+const MENU = `<details class="menu">
+      <summary aria-label="Menu"></summary>
+      <nav aria-label="Menu">
+        <a href="/">Restaurants</a>
+        <a href="/#cities">Restaurants by city</a>
+        <a href="/#suggest">Suggest a restaurant</a>
+        <a href="/kitchen.html">Jerberto’s kitchen</a>
+        <a href="/ratings.html">How ratings work</a>
+        <a href="/money.html">How we make money</a>
+        <a href="/terms.html">Terms</a>
+        <a href="/privacy.html">Privacy</a>
+        <span><a href="https://www.instagram.com/sdjerbertos/">Instagram</a> <a href="https://www.youtube.com/@sdjerbertos">YouTube</a></span>
+      </nav>
+    </details>`;
 const MENU_SIZE = 9; // as in public/script.js
 const MIN_CITY_SIZE = 5; // smaller cities get a page once Jerberto has reviewed a place there
 const NEARBY = 6;
@@ -103,7 +118,7 @@ const rows = (places) => `<ul class="plain-list">${places.map(row).join("\n")}</
 function cityLinks(cities, heading) {
   if (!cities.length) return "";
   const links = cities.map(({ name, path: url, places }) => `<li><a href="${url}">${escape(name)} (${places.length})</a></li>`);
-  return `<nav class="city-links" aria-label="Cities"><h2>${heading}</h2><ul>${links.join("\n")}</ul></nav>`;
+  return `<nav class="city-links" id="cities" aria-label="Cities"><h2>${heading}</h2><ul>${links.join("\n")}</ul></nav>`;
 }
 
 function homePage(places) {
@@ -121,10 +136,11 @@ function homePage(places) {
         },
       }],
     }),
+    menu: MENU,
     reviewed: reviewed.slice(0, MENU_SIZE).map(card).join("\n"),
     cities: cityLinks([...citiesOf(places).values()], "Mexican food by city"),
   };
-  const html = HOME.replace(/<!-- (head|reviewed|cities) -->/g, (_, part) => fill[part]);
+  const html = HOME.replace(/<!-- (head|menu|reviewed|cities) -->/g, (_, part) => fill[part]);
   return reviewed.length ? html : html.replace('<section id="reviewedSection">', '<section id="reviewedSection" hidden>');
 }
 
@@ -148,11 +164,13 @@ function page({ crumbs, name, content, data = [], ...details }) {
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/legal.css" />
   <script src="/count.js" defer></script>
+  <script src="/menu.js" defer></script>
   <script src="/directions.js" defer></script>
 </head>
 <body>
   <header class="hero legal-hero">
     <a href="/"><img src="/images/logo-wordmark.webp" alt="Jerberto’s home" width="1524" height="346" /></a>
+    ${MENU}
   </header>
   <div class="awning" aria-hidden="true"></div>
 

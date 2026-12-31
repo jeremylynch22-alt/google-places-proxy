@@ -1,5 +1,12 @@
 /* Terms and privacy pages */
 
+.legal-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .legal-hero img {
   display: block;
   width: min(70vw, 300px);
