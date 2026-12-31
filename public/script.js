@@ -108,10 +108,21 @@ function createPhoto(place) {
     const [, choices] = DRAWINGS.find(([names]) => names.test(simplify(place.name)));
     return element("img", { className: "photo drawing", src: `images/dishes/${choices[number % choices.length]}.svg`, alt: "", loading: "lazy" });
   };
-  if (!place.photo) return drawing();
+  if (!place.photo) {
+    const picture = drawing();
+    // On the editing page, Jerberto adds photos with Edit.
+    return place.videoUrl || editMode ? picture : element("div", { className: "photo-frame" }, picture, createAddPhotoButton(place));
+  }
   const image = element("img", { className: "photo", alt: "", loading: "lazy", src: place.photo });
   image.addEventListener("error", () => image.replaceWith(drawing()));
   return image;
+}
+
+function createAddPhotoButton(place) {
+  const button = element("button", { type: "button", className: "add-photo", title: "Add a photo" });
+  button.setAttribute("aria-label", `Add a photo of ${place.name}`);
+  button.addEventListener("click", () => openPhotoForm(place));
+  return button;
 }
 
 function createWatchButton(place) {
@@ -387,6 +398,20 @@ function updateSuggestForm() {
   $("suggestPhotoLabel").textContent = listed ? "Your photo" : "Your photo (optional)";
   $("suggestPhotoDetails").hidden = !file;
   photoRights.required = Boolean(file);
+}
+
+// Opens the form with the restaurant filled in.
+function openPhotoForm(place) {
+  const form = $("suggestForm");
+  const { name, photo } = form.elements;
+  if (suggestedPlace() !== place) {
+    form.reset(); // a photo or note chosen for another restaurant must not go to this one
+    name.value = placeLabel(place);
+    updateSuggestForm();
+  }
+  $("suggestStatus").textContent = "";
+  $("suggest").scrollIntoView();
+  photo.focus({ preventScroll: true });
 }
 
 $("suggestForm").addEventListener("input", updateSuggestForm);
