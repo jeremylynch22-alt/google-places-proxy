@@ -365,6 +365,11 @@ main {
   font-weight: 600;
 }
 
+.maps-link.directions {
+  display: inline-block;
+  padding: 10px 0;
+}
+
 .watch {
   display: inline-flex;
   align-items: center;
@@ -1013,6 +1018,66 @@ a.watch {
 
 .account-dialog [role="status"]:empty {
   display: none;
+}
+
+/* Directions on phones */
+
+.map-apps a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--brown);
+  color: var(--cream);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.map-apps label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.map-apps input {
+  width: 22px;
+  min-height: 22px;
+  margin: 0;
+  accent-color: var(--red);
+}
+
+.map-app-note {
+  position: fixed;
+  z-index: 10;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 6px 8px 6px 16px;
+  border-radius: 12px;
+  background: var(--brown);
+  color: var(--cream);
+  font-weight: 600;
+}
+
+.map-app-note span {
+  flex: 1;
+}
+
+.map-app-note button {
+  min-height: 44px;
+  padding: 0 10px;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 /* Video review */

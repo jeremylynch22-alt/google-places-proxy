@@ -76,9 +76,10 @@ function head({ title, description, url, image = "/images/share.png", data }) {
   ${data.map(jsonLd).join("\n  ")}`;
 }
 
-function mapsLink({ name, address }, words = "Google Maps") {
+// directions.js uses the data on phones.
+function mapsLink({ name, address, lat, lng }, words = "Google Maps") {
   const query = new URLSearchParams({ api: 1, query: `${name}, ${address || "San Diego County"}` });
-  return `<a class="maps-link" target="_blank" rel="noopener" href="${escape(`https://www.google.com/maps/search/?${query}`)}" aria-label="${escape(name)} on Google Maps">${words}</a>`;
+  return `<a class="maps-link" target="_blank" rel="noopener" href="${escape(`https://www.google.com/maps/search/?${query}`)}" aria-label="${escape(name)} on Google Maps" data-name="${escape(name)}" data-address="${escape(address || "")}" data-lat="${lat ?? ""}" data-lng="${lng ?? ""}">${words}</a>`;
 }
 
 const photo = (place, loading = "lazy") => place.photo
@@ -147,6 +148,7 @@ function page({ crumbs, name, content, data = [], ...details }) {
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/legal.css" />
   <script src="/count.js" defer></script>
+  <script src="/directions.js" defer></script>
 </head>
 <body>
   <header class="hero legal-hero">

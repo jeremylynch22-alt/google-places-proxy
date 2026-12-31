@@ -63,6 +63,11 @@ function mapsLink(place, className = "maps-link", textContent = "Google Maps") {
   return link;
 }
 
+// Asks which map app to use on phones, see directions.js.
+function directionsLink(place, textContent) {
+  return setUpDirections(mapsLink(place, "maps-link", textContent), place);
+}
+
 const MIN_FAVORITE_RATINGS = 3; // so an owner or a friend can't make a place a favorite alone
 const MIN_FAVORITE_AVERAGE = 3.5;
 
@@ -227,7 +232,7 @@ function createCard(place) {
     top.append(score);
   }
   const [buttons, ...review] = createReviews(place);
-  const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"), buttons);
+  const bottom = element("div", { className: "card-bottom" }, directionsLink(place, "See it on Google Maps"), buttons);
   const body = element("div", { className: "card-body" }, top, bottom, ...review, createVisitorRating(place));
   const card = element("article", { className: "card" }, createPhoto(place), body);
   addEditControls(place, body);
@@ -250,7 +255,7 @@ function createFavorite(place) {
     element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region })),
     score
   );
-  const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"), createVisitorRating(place));
+  const bottom = element("div", { className: "card-bottom" }, directionsLink(place, "See it on Google Maps"), createVisitorRating(place));
   const body = element("div", { className: "card-body" }, top, element("p", { className: "not-yet", textContent: "Jerberto hasn’t been here yet" }), bottom);
   const card = element("article", { className: "card favorite" }, createPhoto(place), body);
   addEditControls(place, body);
@@ -264,7 +269,7 @@ function createRow(place) {
     { className: "row" },
     createPhoto(place),
     element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region })),
-    mapsLink(place),
+    directionsLink(place, "Google Maps"),
     createVisitorRating(place)
   );
   addEditControls(place, row);
@@ -368,7 +373,7 @@ async function createMap() {
 }
 
 function showPopup(place) {
-  const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), mapsLink(place, "maps-link", "See it on Google Maps"));
+  const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), directionsLink(place, "See it on Google Maps"));
   content.append(...createReviews(place), createVisitorRating(place));
   map.easeTo({ center: [place.lng, place.lat] }); // so the popup fits on a phone
   new maplibregl.Popup({ className: "map-popup", anchor: "bottom", offset: place.jerbertoRating === null ? 8 : 26, maxWidth: "280px" })
