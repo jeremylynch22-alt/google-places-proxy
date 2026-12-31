@@ -683,6 +683,7 @@
 {"id":"1fc07d66-41fc-44d2-962c-499183faada1","name":"Mr. Ruribertos Mexican Food","address":"3202 Mission Blvd, San Diego, CA 92109","region":"North Central","lat":32.77217,"lng":-117.25142},
 {"id":"88765126-a0de-48da-a2b7-8b7900278a93","name":"Mr. Taco 2 Fresh Mexican Grill","address":"342 S Twin Oaks Valley Rd #141, San Marcos, CA 92078","region":"North Inland","lat":33.13115,"lng":-117.16531},
 {"id":"07addc85-ef87-4bea-9c86-700190ea6adc","name":"Mrs. Taco","address":"1385 E Vista Way, Vista, CA 92084","region":"North Coastal","lat":33.21915,"lng":-117.22551},
+{"id":"f83b78a3-fe91-4b93-974d-bc6416a1c18f","name":"Mucha Fruta","address":"4804 University Ave, San Diego, CA 92105","region":"Central","lat":32.74966,"lng":-117.09102},
 {"id":"6e85c3ca-2569-408d-8e9a-b46021a0ba92","name":"Murrieta's Mexican Restaurant","address":"5170 Bonita Rd, Bonita, CA 91902","region":"South","lat":32.67134,"lng":-117.02047},
 {"id":"be4dcd7b-0446-4854-bb8b-98f9130a09bd","name":"Mustangs & Burros","address":"9700 N Torrey Pines Rd, San Diego, CA 92037","region":"North Central","lat":32.88425,"lng":-117.24523},
 {"id":"b3ac4176-fcd6-4d0b-b101-895c487aaf7f","name":"Nachos Jr Taco Shop","address":"7589 University Ave, La Mesa, CA 91942","region":"East","lat":32.75998,"lng":-117.03329},
