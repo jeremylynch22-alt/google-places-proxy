@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 const express = require("express");
+const { AccountError, SESSION_LENGTH } = require("./accounts");
 const regionToZips = require("./regionToZips");
 const { cleanJpeg } = require("./jpeg");
 const { createLimiter } = require("./limiter");
@@ -11,6 +12,8 @@ const MAX_PHOTO_BYTES = 900_000; // a Firestore document holds up to 1 MiB
 
 const MAX_VISITOR_PHOTO_BYTES = 600_000; // every restaurant could have one within Firestore's free 1 GiB
 const MAX_VISITOR_PHOTO_SIDE = 1000; // pixels; the page makes photos this small before sending them
+
+const SESSION_COOKIE = "__Host-session"; // browsers only accept this name over HTTPS and from this exact site
 
 class BadRequest extends Error {}
 
@@ -59,6 +62,27 @@ function visitorPhoto({ photo, photoRights }) {
   return jpeg;
 }
 
+function emailAddress(value) {
+  const email = text(value, "The email address", { max: 254, required: true });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequest("That email address doesn’t look right.");
+  return email;
+}
+
+// Not trimmed: spaces are part of a password.
+function newPassword(value) {
+  if (typeof value !== "string" || value.length < 8) throw new BadRequest("The password needs at least 8 characters.");
+  if (value.length > 128) throw new BadRequest("The password can have up to 128 characters.");
+  return value;
+}
+
+function newUsername(value) {
+  const username = text(value, "The username", { max: 20, required: true });
+  if (!/^[A-Za-z0-9][\w-]{2,19}$/.test(username)) {
+    throw new BadRequest("The username needs 3 to 20 letters, numbers, dashes or underscores, and starts with a letter or number.");
+  }
+  return username;
+}
+
 function documentId(value) {
   if (typeof value !== "string" || !/^[\w-]{1,300}$/.test(value) || /^__.*__$/.test(value)) throw new BadRequest("Invalid ID.");
   return value;
@@ -70,12 +94,13 @@ function sameToken(given, expected) {
 }
 
 // What browsers get. A photo's address changes when the photo does.
-function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, photo, photoFrom, hidden }) {
+function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, visitorCount, visitorTenths, photo, photoFrom, hidden }) {
   return {
     id, name, address, region, lat, lng, jerbertoRating, videoUrl,
     youtubeId: videoUrl && youtubeId(videoUrl),
     ...(videoUrl && isShort(videoUrl) && { upright: true }),
     ...(writtenReview && { writtenReview }),
+    ...(visitorCount > 0 && { visitorRating: { average: Math.round((visitorTenths * 10) / visitorCount) / 100, count: visitorCount } }),
     photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
     ...(photoFrom === "own" && { ownPhoto: true }),
     ...(photoFrom === "visitor" && { visitorPhoto: true }),
@@ -83,10 +108,15 @@ function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, vide
   };
 }
 
-function createApp({ guide, adminToken, fetch }) {
+// Without accounts, the site works but nobody can sign up or rate.
+function createApp({ guide, accounts = null, adminToken, fetch }) {
   const app = express();
   const suggestionLimit = createLimiter({ perVisitor: 5, total: 60 });
   const passwordLimit = createLimiter({ perVisitor: 20, total: Infinity });
+  const signUpLimit = createLimiter({ perVisitor: 5, total: 90 }); // Firebase allows 100 an hour
+  const signInLimit = createLimiter({ perVisitor: 20, total: Infinity });
+  const emailLimit = createLimiter({ perVisitor: 5, total: 30 }); // Firebase allows 150 password resets a day
+  const ratingLimit = createLimiter({ perVisitor: 120, total: Infinity });
   // Render's proxy sets this header. It is only counted in memory, never saved.
   const visitor = (req) => req.get("cf-connecting-ip") || req.ip;
 
@@ -96,6 +126,7 @@ function createApp({ guide, adminToken, fetch }) {
       await handler(req, res);
     } catch (err) {
       if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
+      if (err instanceof AccountError) return res.status(err.status).json({ error: err.message });
       console.error(`${failure}:`, err);
       res.status(500).json({ error: `${failure}. Please try again.` });
     }
@@ -151,6 +182,97 @@ function createApp({ guide, adminToken, fetch }) {
     const jpeg = await guide.photo(documentId(req.params.id));
     if (!jpeg) return res.status(404).end();
     res.set("Cache-Control", "public, max-age=31536000, immutable").type("jpeg").send(jpeg);
+  }));
+
+  // Visitors' accounts and ratings. The cookie is only sent with requests from this site's own pages.
+
+  const cookieOptions = { path: "/", secure: true, httpOnly: true, sameSite: "strict" };
+  const tooMany = (res) => res.status(429).json({ error: "Too many tries. Please try again in an hour." });
+  const signedInAs = async (session, res) => {
+    const { uid, ...user } = await accounts.user(session);
+    res.cookie(SESSION_COOKIE, session, { ...cookieOptions, maxAge: SESSION_LENGTH }).json({ user });
+  };
+
+  async function readUser(req) {
+    const session = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(req.get("Cookie") || "")?.[1];
+    return session ? accounts.user(session) : null;
+  }
+
+  // Handlers for people who are signed in, who they get as req.user.
+  const forUser = (failure, handler) => handle(failure, async (req, res) => {
+    req.user = await readUser(req);
+    if (!req.user) return res.status(401).json({ error: "Please sign in first." });
+    await handler(req, res);
+  });
+
+  app.get("/api/account", handle("Your account could not be loaded", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!accounts) return res.json({ available: false, user: null });
+    const { uid, ...user } = (await readUser(req)) || {};
+    res.json({ available: true, user: uid ? user : null });
+  }));
+
+  app.use(["/api/account", "/api/session", "/api/places/:id/rating"], (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (accounts) return next();
+    res.status(503).json({ error: "Accounts are not open yet." });
+  });
+
+  app.post("/api/account", handle("Your account could not be created", async (req, res) => {
+    const { username, email, password } = req.body || {};
+    const details = { username: newUsername(username), email: emailAddress(email), password: newPassword(password) };
+    if (signUpLimit.isFull(visitor(req))) return tooMany(res);
+    signUpLimit.add(visitor(req));
+    await signedInAs(await accounts.signUp(details), res);
+  }));
+
+  app.delete("/api/account", forUser("Your account could not be deleted", async (req, res) => {
+    await accounts.remove(req.user);
+    res.clearCookie(SESSION_COOKIE, cookieOptions).json({});
+  }));
+
+  app.post("/api/account/confirmation", forUser("The email could not be sent", async (req, res) => {
+    if (emailLimit.isFull(visitor(req))) return tooMany(res);
+    emailLimit.add(visitor(req));
+    if (!req.user.confirmed) await accounts.resendConfirmation(req.user.uid);
+    res.json({});
+  }));
+
+  app.post("/api/account/reset", handle("The email could not be sent", async (req, res) => {
+    const email = emailAddress(req.body?.email);
+    if (emailLimit.isFull(visitor(req))) return tooMany(res);
+    emailLimit.add(visitor(req));
+    await accounts.resetPassword(email);
+    res.json({});
+  }));
+
+  app.post("/api/session", handle("You could not be signed in", async (req, res) => {
+    const login = text(req.body?.login, "The username or email address", { max: 254, required: true });
+    const { password } = req.body;
+    if (typeof password !== "string" || !password || password.length > 128) throw new BadRequest("The password is missing or too long.");
+    if (signInLimit.isFull(visitor(req))) return tooMany(res);
+    const session = await accounts.signIn(login, password);
+    if (!session) {
+      signInLimit.add(visitor(req));
+      return res.status(401).json({ error: "That username, email address or password isn’t right." });
+    }
+    await signedInAs(session, res);
+  }));
+
+  app.delete("/api/session", (req, res) => res.clearCookie(SESSION_COOKIE, cookieOptions).json({}));
+
+  app.put("/api/places/:id/rating", forUser("Your rating could not be saved", async (req, res) => {
+    const id = documentId(req.params.id);
+    const rating = req.body?.rating;
+    const isRating = typeof rating === "number" && rating >= 0 && rating <= 5 && Number(rating.toFixed(1)) === rating;
+    if (rating !== null && !isRating) throw new BadRequest("The rating must be a number from 0 to 5, such as 4 or 4.5.");
+    if (!req.user.confirmed) return res.status(403).json({ error: "Please confirm your email address first." });
+    const place = await guide.get(id);
+    if (!place || place.hidden) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    if (ratingLimit.isFull(req.user.uid)) return tooMany(res);
+    ratingLimit.add(req.user.uid);
+    await guide.rate(req.user.uid, id, rating);
+    res.json({ visitorRating: publicPlace(await guide.get(id)).visitorRating || null });
   }));
 
   // Everything the editing page needs, including what visitors don't see.

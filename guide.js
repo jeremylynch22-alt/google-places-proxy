@@ -1,5 +1,8 @@
 // The guide's restaurants: the list in data/restaurants.json, plus what Jerberto has entered.
 //   guide/{id}: a restaurant's details as last saved on the editing page
+//     Also visitorCount and visitorTenths: how many visitors rated it, and the sum of their ratings
+//     times 10. A whole number, so adding and removing ratings never makes it drift.
+//     Each visitor's own ratings are in users/, see accounts.js.
 //   photos/{id}: { jpeg }, and for a visitor's photo the date they sent it and agreed to the terms
 //   suggestions/{id}: { name, area, note, date }, sent by visitors. With placeId if it is about a
 //     restaurant in the guide, and photo: true if there is a picture in:
@@ -96,6 +99,30 @@ function createGuide({ db, restaurants }) {
         photos.set(id, Buffer.from(doc.data().jpeg));
       }
       return photos.get(id);
+    },
+
+    // A visitor's rating, from 0 to 5 in steps of 0.1. null takes it back.
+    async rate(uid, id, rating) {
+      const places = await savedPlaces();
+      const userDoc = db.collection("users").doc(uid);
+      const placeDoc = db.collection("guide").doc(id);
+      const add = (totals = {}, change) => ({
+        visitorCount: (totals.visitorCount || 0) + change.count,
+        visitorTenths: (totals.visitorTenths || 0) + change.tenths,
+      });
+      const change = await db.runTransaction(async (transaction) => {
+        const [user, place] = await transaction.getAll(userDoc, placeDoc);
+        if (!user.exists) return { count: 0, tenths: 0 }; // the account was just deleted
+        const { [id]: before = null, ...ratings } = user.data().ratings;
+        const difference = {
+          count: (rating !== null) - (before !== null),
+          tenths: Math.round((rating ?? 0) * 10) - Math.round((before ?? 0) * 10),
+        };
+        transaction.update(userDoc, { ratings: rating === null ? ratings : { ...ratings, [id]: rating } });
+        transaction.set(placeDoc, add(place.data(), difference), { merge: true });
+        return difference;
+      });
+      places.set(id, { ...places.get(id), ...add(places.get(id), change) });
     },
 
     async unmatchedReviews() {
