@@ -61,10 +61,12 @@ function mapsLink(place, className = "maps-link", textContent = "Google Maps") {
 }
 
 const MIN_FAVORITE_RATINGS = 3; // so an owner or a friend can't make a place a favorite alone
+const MIN_FAVORITE_AVERAGE = 3.5;
 
 // Visitors rated it, and Jerberto hasn't been there yet.
 function isFavorite(place) {
-  return !isReviewed(place) && place.visitorRating?.count >= MIN_FAVORITE_RATINGS;
+  const { average, count } = place.visitorRating || {};
+  return !isReviewed(place) && count >= MIN_FAVORITE_RATINGS && average >= MIN_FAVORITE_AVERAGE;
 }
 
 function render() {
