@@ -11,7 +11,8 @@ current permits, without owners, are downloaded from the County.
 A place is listed when it has a current county restaurant permit and is Mexican according to
 Overture Maps or the CSV file, or when Overture is nearly certain it is open and the County
 has no ended permit for it. Overture entries that came from Foursquare are skipped, because its
-license adds terms. data/excluded.json lists places that were checked by hand and left off.
+license adds terms. data/excluded.json lists places that were checked by hand and left off, and
+data/included.json permits that were checked by hand and listed although the rules miss them.
 """
 import collections, csv, difflib, json, pathlib, re, statistics, subprocess, sys, unicodedata, urllib.parse, urllib.request
 import pyarrow as pa, pyarrow.compute as pc, pyarrow.fs as fs, pyarrow.parquet as pq
@@ -22,8 +23,10 @@ WEST, SOUTH, EAST, NORTH = -117.61, 32.53, -116.08, 33.46
 PERMITS = "https://data.sandiegocounty.gov/resource/r2v4-ba3x.json"
 PERMIT_TYPES = {"Restaurant Food Facility", "Low Risk Food Facility", "Single Operating Site",
                 "Minimal Food Preparation", "Satellite Food Service Operation"}
-SKIP = re.compile(r"chipotle|el pollo loco|taco bell|del taco|qdoba|jack in the box|taco del mar"
-                  r"|corporate|catering|food ?truck|taco truck|market\b", re.I)
+SKIP = re.compile(r"chipotle|el pollo loco|taco bell|^del taco|qdoba|jack in the box|taco del mar"
+                  r"|corporate|^(?!.*restaurant).*catering|food ?truck|taco truck|^(?!.*taco).*market\b", re.I)
+# Mailbox ZIP codes that some permits give instead of the street's.
+MAIL_ZIPS = {"92023": "92024", "92085": "92084"}
 # Words that don't tell one restaurant from another.
 COMMON = set("the mexican food restaurant grill taco shop tacos cafe and y de la el los las mex fresh "
              "cocina cantina bar inc llc of seafood mariscos".split())
@@ -75,13 +78,14 @@ def overture_places():
     return [p for p in places if abs(p["lat"] - middle[p["zip"]][0]) < 0.3 and abs(p["lng"] - middle[p["zip"]][1]) < 0.3]
 
 
-def county_permits():
+def county_permits(included):
     query = {"$select": "record_id as id,record_name as name,permit_status as status,active_permit as active,"
                         "business_type as type,address,city,zip", "$order": "record_id", "$limit": 200000}
     with urllib.request.urlopen(f"{PERMITS}?{urllib.parse.urlencode(query)}", timeout=60) as response:
         rows = json.load(response)
-    return [{**row, "zip": row["zip"][:5], "city": row.get("city", "")} for row in rows
-            if row.get("type") in PERMIT_TYPES and row.get("name") and row.get("address") and row.get("zip")]
+    return [{**row, "zip": MAIL_ZIPS.get(row["zip"][:5], row["zip"][:5]), "city": row.get("city", "")} for row in rows
+            if (row.get("type") in PERMIT_TYPES or row["id"] in included)
+            and row.get("name") and row.get("address") and row.get("zip")]
 
 
 def record_ids(path):
@@ -141,9 +145,11 @@ def main():
     region_of = {zip_code: region for region, codes in regions.items() for zip_code in codes}
     overture = overture_places()
     excluded = {place["id"] for place in json.loads((ROOT / "data" / "excluded.json").read_text())}
-    picked = record_ids(sys.argv[1])
-    permits = [permit for permit in county_permits() if permit["zip"] in region_of]
-    allowed = {permit["id"]: permit for permit in permits if permit.get("active") and permit["status"] != "Expired"}
+    included = {place["id"]: place["name"] for place in json.loads((ROOT / "data" / "included.json").read_text())}
+    picked = record_ids(sys.argv[1]) | set(included)
+    permits = [permit for permit in county_permits(included) if permit["zip"] in region_of]
+    # An active permit can have the status Expired: its yearly renewal is late, and the restaurant is still open.
+    allowed = {permit["id"]: permit for permit in permits if permit.get("active")}
     ended = collections.defaultdict(list)
     for permit in permits:
         if permit["id"] not in allowed:
@@ -159,7 +165,7 @@ def main():
     def add(id_, name, address, city, zip_code, lat, lng):
         # Without the ZIP code, because the two sources sometimes disagree on it.
         names = taken[street_key({"address": address, "zip": zip_code})[0]]
-        if id_ in excluded or SKIP.search(name) or any(nearly_same(name, other) for other in names):
+        if id_ in excluded or (id_ not in included and SKIP.search(name)) or any(nearly_same(name, other) for other in names):
             return
         names.append(name)
         result.append({"id": id_, "name": name, "address": f"{address}, {city}, CA {zip_code}",
@@ -167,23 +173,8 @@ def main():
 
     mexican = [p for p in overture if p["mexican"] and p["zip"] in region_of
                and p["status"] != "permanently_closed" and p["confidence"] >= 0.3]
-    for place in sorted(mexican, key=lambda p: -p["confidence"]):
-        key = street_key(place)
-        matches = [p for p in at_address.get(key, []) if similarity(place["name"], p["name"]) >= 0.5]
-        if not matches:
-            own = set(words(place["name"])) - COMMON
-            matches = [p for p in in_zip[place["zip"]] if own and set(words(p["name"])) - COMMON == own]
-            if len(matches) != 1:
-                matches = []
-        if matches:
-            permit = max(matches, key=lambda p: similarity(place["name"], p["name"]))
-            if permit["id"] in used:
-                continue
-            used.add(permit["id"])
-        elif (place["confidence"] < 0.97 or place["status"] != "open"
-              or any(similarity(place["name"], name) >= 0.5 for name in ended.get(key, []))):
-            continue
-        add(place["id"], place["name"].strip(), place["address"].strip(), place["city"].strip(), place["zip"], place["lat"], place["lng"])
+    def at_same_address(place):
+        return [p for p in at_address.get(street_key(place), []) if similarity(place["name"], p["name"]) >= 0.5]
 
     points = {street_key(p): p for p in overture}
     streets = collections.defaultdict(list)
@@ -191,10 +182,36 @@ def main():
         number, _, street = key.partition(" ")
         if number.isdigit():
             streets[(street, zip_code)].append((int(number), place))
+
+    # Places at a permit's address go first, so that one with an old address can't take the permit.
+    for place in sorted(mexican, key=lambda p: (not at_same_address(p), -p["confidence"])):
+        matches, moved = at_same_address(place), False
+        if not matches:
+            own = set(words(place["name"])) - COMMON
+            matches = [p for p in in_zip[place["zip"]] if own and set(words(p["name"])) - COMMON == own]
+            moved = len(matches) == 1
+            if not moved:
+                matches = []
+        name, address, city, position = place["name"].strip(), place["address"].strip(), place["city"].strip(), place
+        if matches:
+            permit = max(matches, key=lambda p: similarity(place["name"], p["name"]))
+            if permit["id"] in used:
+                continue
+            used.add(permit["id"])
+            if SKIP.search(name):
+                name = tidy(permit["name"])
+            if moved:  # the County's address is the current one
+                address, city = tidy(permit["address"]), tidy(permit["city"])
+                position = points.get(street_key(permit)) or nearby(permit, streets) or place
+        elif (place["confidence"] < 0.97 or place["status"] != "open"
+              or any(similarity(place["name"], name) >= 0.5 for name in ended.get(street_key(place), []))):
+            continue
+        add(place["id"], name, address, city, place["zip"], position["lat"], position["lng"])
+
     for permit in allowed.values():
         if permit["id"] in picked - used:
             point = points.get(street_key(permit)) or nearby(permit, streets)
-            add(permit["id"], tidy(permit["name"]), tidy(permit["address"]), tidy(permit["city"]), permit["zip"],
+            add(permit["id"], included.get(permit["id"]) or tidy(permit["name"]), tidy(permit["address"]), tidy(permit["city"]), permit["zip"],
                 point.get("lat"), point.get("lng"))
 
     result.sort(key=lambda p: (p["name"].lower(), p["address"]))
