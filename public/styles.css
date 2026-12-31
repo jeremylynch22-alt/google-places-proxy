@@ -125,11 +125,15 @@ button {
 }
 
 .hero .social {
+  margin-top: 20px;
   font-weight: 600;
 }
 
-.hero .social a {
+.hero .social span {
   display: inline-block;
+}
+
+.hero .social a {
   padding: 10px 0;
   color: inherit;
 }
