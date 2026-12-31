@@ -724,6 +724,11 @@ footer nav a {
   font-size: 18px;
 }
 
+.shop-link {
+  padding: 10px 0;
+  font-weight: 600;
+}
+
 .breadcrumbs {
   margin-bottom: 14px;
   font-weight: 600;

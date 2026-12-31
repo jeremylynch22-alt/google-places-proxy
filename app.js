@@ -18,7 +18,7 @@ const MAX_VISITOR_PHOTO_SIDE = 1000; // pixels; the page makes photos this small
 // The site's other addresses. Search engines should only see one.
 const OTHER_HOSTS = new Set(["google-places-proxy-i3w5.onrender.com", "www.jerbertos.com"]);
 
-const INFO_PAGES = ["/ratings.html", "/terms.html", "/privacy.html", "/money.html"];
+const INFO_PAGES = ["/kitchen.html", "/ratings.html", "/terms.html", "/privacy.html", "/money.html"];
 
 const SESSION_COOKIE = "__Host-session"; // browsers only accept this name over HTTPS and from this exact site
 

@@ -552,6 +552,15 @@ test("tells the page which videos are upright", async (t) => {
   assert.equal((await (await save("a", { videoUrl: "https://youtu.be/abc_DEF-123" })).json()).upright, undefined);
 });
 
+test("labels every product link as paid", async (t) => {
+  const { call } = await start(t);
+  const html = await (await call("/kitchen.html")).text();
+  const cards = html.split('<article class="card">').slice(1);
+  assert.ok(cards.length > 0);
+  for (const card of cards) assert.match(card, /<a [^>]*rel="sponsored noopener"[^>]*>[^<]+<\/a> <span>Paid link<\/span>/);
+  assert.match(html, /These are paid links/);
+});
+
 test("counts visits and page views, and keeps only totals", async (t) => {
   let time = Date.parse("2027-01-01T07:30:00Z"); // still December 31 in San Diego
   const { db, visits, call } = await start(t, { now: () => time });
