@@ -137,11 +137,20 @@ test("rejects bad details", async (t) => {
   const { save, call, db } = await start(t);
   const bad = [
     { name: " " }, { name: "x".repeat(101) }, { name: 5 }, { region: "toString" }, { region: null }, { jerbertoRating: 9 },
-    { jerbertoRating: "4" }, { videoUrl: "javascript:alert(1)" }, { lat: 0, lng: 0 }, { lat: null }, { hidden: "yes" }, { oldReview: "a/b" },
+    { jerbertoRating: "4" }, { videoUrl: "javascript:alert(1)" }, { lat: 0, lng: 0 }, { lat: null }, { hidden: "yes" }, { writtenReview: 5 }, { writtenReview: "x".repeat(2001) }, { oldReview: "a/b" },
   ];
   for (const changes of bad) assert.equal((await save("a", changes)).status, 400, JSON.stringify(changes));
   assert.equal((await call("/api/places/nope", { method: "PUT", token: "secret", body: BASE[0] })).status, 404);
   assert.deepEqual(db.data, {});
+});
+
+test("a written review is saved, shown to visitors and can be cleared", async (t) => {
+  const { places, save } = await start(t);
+  const review = async () => (await places()).find(({ id }) => id === "a").writtenReview;
+  assert.equal((await save("a", { writtenReview: " Great salsa.\n\nGet the rolled tacos. " })).status, 200);
+  assert.equal(await review(), "Great salsa.\n\nGet the rolled tacos.");
+  await save("a", { writtenReview: "" });
+  assert.equal(await review(), undefined);
 });
 
 test("shows a picture from the video until Jerberto adds a photo", async (t) => {

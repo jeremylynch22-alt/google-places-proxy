@@ -28,6 +28,7 @@ function parsePlace(body) {
   const place = {
     name: text(body?.name, "The name", { max: 100, required: true }),
     address: text(body?.address, "The address", { max: 200 }),
+    writtenReview: text(body?.writtenReview, "The written review", { max: 2000 }) || null,
   };
   if (!Object.hasOwn(regionToZips, region)) throw new BadRequest("Choose a region.");
   if (jerbertoRating !== null && !(typeof jerbertoRating === "number" && jerbertoRating >= 0 && jerbertoRating <= 5)) {
@@ -69,11 +70,12 @@ function sameToken(given, expected) {
 }
 
 // What browsers get. A photo's address changes when the photo does.
-function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, videoUrl, photo, photoFrom, hidden }) {
+function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, photo, photoFrom, hidden }) {
   return {
     id, name, address, region, lat, lng, jerbertoRating, videoUrl,
     youtubeId: videoUrl && youtubeId(videoUrl),
     ...(videoUrl && isShort(videoUrl) && { upright: true }),
+    ...(writtenReview && { writtenReview }),
     photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
     ...(photoFrom === "own" && { ownPhoto: true }),
     ...(photoFrom === "visitor" && { visitorPhoto: true }),

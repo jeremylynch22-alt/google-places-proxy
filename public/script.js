@@ -50,7 +50,7 @@ function placeLabel({ name, address }) {
 }
 
 function isReviewed(place) {
-  return place.jerbertoRating !== null || Boolean(place.videoUrl);
+  return place.jerbertoRating !== null || Boolean(place.videoUrl || place.writtenReview);
 }
 
 // Ignores accents, apostrophes and capitals, so "jose" finds "José's".
@@ -120,6 +120,26 @@ function createWatchButton(place) {
   return button;
 }
 
+// The buttons for a place's reviews, and the written one, which stays hidden until its button is pressed.
+function createReviews(place) {
+  const buttons = element("div", { className: "review-buttons" });
+  if (!place.writtenReview) {
+    if (place.videoUrl) buttons.append(createWatchButton(place));
+    return [buttons];
+  }
+  const review = element("p", { className: "written-review", textContent: place.writtenReview, hidden: true });
+  const button = element("button", { type: "button", className: "read", textContent: "Read review" });
+  button.setAttribute("aria-label", `Read review of ${place.name}`);
+  button.setAttribute("aria-expanded", "false");
+  button.addEventListener("click", () => {
+    review.hidden = !review.hidden;
+    button.setAttribute("aria-expanded", String(!review.hidden));
+  });
+  buttons.append(button);
+  if (place.videoUrl) buttons.append(createWatchButton(place));
+  return [buttons, review];
+}
+
 // A place Jerberto has reviewed.
 function createCard(place) {
   const top = element(
@@ -133,9 +153,9 @@ function createCard(place) {
     score.setAttribute("aria-label", `Jerberto's Rating: ${place.jerbertoRating} out of 5`);
     top.append(score);
   }
-  const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"));
-  if (place.videoUrl) bottom.append(createWatchButton(place));
-  const body = element("div", { className: "card-body" }, top, bottom);
+  const [buttons, ...review] = createReviews(place);
+  const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"), buttons);
+  const body = element("div", { className: "card-body" }, top, bottom, ...review);
   const card = element("article", { className: "card" }, createPhoto(place), body);
   addEditControls(place, body);
   return card;
@@ -252,7 +272,7 @@ async function createMap() {
 
 function showPopup(place) {
   const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), mapsLink(place, "maps-link", "See it on Google Maps"));
-  if (place.videoUrl) content.append(element("div", {}, createWatchButton(place)));
+  content.append(...createReviews(place));
   map.easeTo({ center: [place.lng, place.lat] }); // so the popup fits on a phone
   new maplibregl.Popup({ className: "map-popup", anchor: "bottom", offset: place.jerbertoRating === null ? 8 : 26, maxWidth: "280px" })
     .setLngLat([place.lng, place.lat])
