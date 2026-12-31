@@ -10,6 +10,7 @@ const editMode = new URLSearchParams(location.search).get("edit") === "1";
 let places = [];
 let loaded = false;
 let showWholeMenu = false;
+let showAllFavorites = false;
 let othersShown = PAGE_SIZE;
 let addEditControls = () => {}; // set by edit.js
 let createVisitorRating = () => ""; // set by accounts.js
@@ -59,18 +60,31 @@ function mapsLink(place, className = "maps-link", textContent = "Google Maps") {
   return link;
 }
 
+const MIN_FAVORITE_RATINGS = 3; // so an owner or a friend can't make a place a favorite alone
+
+// Visitors rated it, and Jerberto hasn't been there yet.
+function isFavorite(place) {
+  return !isReviewed(place) && place.visitorRating?.count >= MIN_FAVORITE_RATINGS;
+}
+
 function render() {
   if (!loaded) return;
   const shown = visiblePlaces();
   const reviewed = shown.filter(isReviewed).sort((a, b) => (b.jerbertoRating ?? -1) - (a.jerbertoRating ?? -1));
-  const others = shown.filter((place) => !isReviewed(place));
+  const favorites = shown.filter(isFavorite).sort(({ visitorRating: a }, { visitorRating: b }) => b.average - a.average || b.count - a.count);
+  const others = shown.filter((place) => !isReviewed(place) && !isFavorite(place));
   const menu = showWholeMenu || $("reviewedOnly").checked ? reviewed : reviewed.slice(0, MENU_SIZE);
   $("reviewed").replaceChildren(...menu.map(createCard));
+  const favoritesShown = showAllFavorites ? favorites : favorites.slice(0, MENU_SIZE);
+  $("favorites").replaceChildren(...favoritesShown.map(createFavorite));
   $("others").replaceChildren(...others.slice(0, othersShown).map(createRow));
   $("moreReviewed").hidden = menu.length === reviewed.length;
   $("moreReviewed").textContent = `Show all ${reviewed.length} on Jerberto’s menu`;
+  $("moreFavorites").hidden = favoritesShown.length === favorites.length;
+  $("moreFavorites").textContent = `Show all ${favorites.length} visitor favorites`;
   $("moreOthers").hidden = others.length <= othersShown;
   $("reviewedSection").hidden = !reviewed.length;
+  $("favoritesSection").hidden = !favorites.length;
   $("othersSection").hidden = !others.length;
   let status = "";
   if (!shown.length) {
@@ -145,6 +159,29 @@ function createCard(place) {
   const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"), buttons);
   const body = element("div", { className: "card-body" }, top, bottom, ...review, createVisitorRating(place));
   const card = element("article", { className: "card" }, createPhoto(place), body);
+  addEditControls(place, body);
+  return card;
+}
+
+// A place only visitors have rated.
+function createFavorite(place) {
+  const { average, count } = place.visitorRating;
+  const score = element(
+    "div",
+    { className: "visitor-score" },
+    element("span", { textContent: "Visitors" }),
+    element("strong", { textContent: average.toFixed(1) }),
+    element("span", { textContent: `(${count} ratings)` })
+  );
+  const top = element(
+    "div",
+    { className: "card-top" },
+    element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region })),
+    score
+  );
+  const bottom = element("div", { className: "card-bottom" }, mapsLink(place, "maps-link", "See it on Google Maps"), createVisitorRating(place));
+  const body = element("div", { className: "card-body" }, top, element("p", { className: "not-yet", textContent: "Jerberto hasn’t been here yet" }), bottom);
+  const card = element("article", { className: "card favorite" }, createPhoto(place), body);
   addEditControls(place, body);
   return card;
 }
@@ -438,6 +475,10 @@ $("search").addEventListener("input", filtersChanged);
 $("reviewedOnly").addEventListener("change", filtersChanged);
 $("moreReviewed").addEventListener("click", () => {
   showWholeMenu = true;
+  render();
+});
+$("moreFavorites").addEventListener("click", () => {
+  showAllFavorites = true;
   render();
 });
 $("moreOthers").addEventListener("click", () => {
