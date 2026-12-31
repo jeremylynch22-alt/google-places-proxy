@@ -124,11 +124,14 @@ button {
   text-wrap: balance;
 }
 
+.hero .social {
+  font-weight: 600;
+}
+
 .hero .social a {
   display: inline-block;
   padding: 10px 0;
   color: inherit;
-  font-weight: 600;
 }
 
 #toggleView {
