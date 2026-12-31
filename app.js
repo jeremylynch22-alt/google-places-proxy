@@ -5,6 +5,7 @@ const { AccountError, SESSION_LENGTH } = require("./accounts");
 const regionToZips = require("./regionToZips");
 const { cleanJpeg } = require("./jpeg");
 const { createLimiter } = require("./limiter");
+const { SITE, cityPage, homePage, pagePath, restaurantPage, sitemap } = require("./pages");
 const { isShort, videoStill, youtubeId } = require("./youtube");
 
 const COUNTY = { south: 32.5, north: 33.6, west: -117.7, east: -116.0 };
@@ -12,6 +13,9 @@ const MAX_PHOTO_BYTES = 900_000; // a Firestore document holds up to 1 MiB
 
 const MAX_VISITOR_PHOTO_BYTES = 600_000; // every restaurant could have one within Firestore's free 1 GiB
 const MAX_VISITOR_PHOTO_SIDE = 1000; // pixels; the page makes photos this small before sending them
+
+// The site's other addresses. Search engines should only see one.
+const OTHER_HOSTS = new Set(["google-places-proxy-i3w5.onrender.com", "www.jerbertos.com"]);
 
 const SESSION_COOKIE = "__Host-session"; // browsers only accept this name over HTTPS and from this exact site
 
@@ -94,7 +98,9 @@ function sameToken(given, expected) {
 }
 
 // What browsers get. A photo's address changes when the photo does.
-function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, visitorCount, visitorTenths, photo, photoFrom, hidden }) {
+function publicPlace(place) {
+  const { id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, visitorCount, visitorTenths, photo, photoFrom, hidden } = place;
+  const page = pagePath(place);
   return {
     id, name, address, region, lat, lng, jerbertoRating, videoUrl,
     youtubeId: videoUrl && youtubeId(videoUrl),
@@ -104,6 +110,7 @@ function publicPlace({ id, name, address, region, lat, lng, jerbertoRating, vide
     photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
     ...(photoFrom === "own" && { ownPhoto: true }),
     ...(photoFrom === "visitor" && { visitorPhoto: true }),
+    ...(page && { page }),
     ...(hidden && { hidden }),
   };
 }
@@ -121,9 +128,9 @@ function createApp({ guide, accounts = null, adminToken, fetch }) {
   const visitor = (req) => req.get("cf-connecting-ip") || req.ip;
 
   // Express 4 does not catch errors from async handlers.
-  const handle = (failure, handler) => async (req, res) => {
+  const handle = (failure, handler) => async (req, res, next) => {
     try {
-      await handler(req, res);
+      await handler(req, res, next);
     } catch (err) {
       if (err instanceof BadRequest) return res.status(400).json({ error: err.message });
       if (err instanceof AccountError) return res.status(err.status).json({ error: err.message });
@@ -144,7 +151,39 @@ function createApp({ guide, accounts = null, adminToken, fetch }) {
     next();
   }
 
-  app.get("/", (req, res) => res.redirect("/demo.html"));
+  app.use((req, res, next) => {
+    const isPage = ["GET", "HEAD"].includes(req.method) && !req.path.startsWith("/api/");
+    if (isPage && OTHER_HOSTS.has(req.hostname)) return res.redirect(301, SITE + req.originalUrl);
+    next();
+  });
+  // The page's address until December 2026.
+  app.get("/demo.html", (req, res) => res.redirect(301, `/${/\?.*/.exec(req.originalUrl)?.[0] ?? ""}`));
+
+  const publicPlaces = async () => (await guide.list()).map(publicPlace);
+  const sendPage = (res, html) => res.set("Cache-Control", "no-cache").type("html").send(html);
+
+  app.get("/", async (req, res) => {
+    const places = await publicPlaces().catch((err) => {
+      console.error("The home page has no restaurants:", err);
+      return []; // the page itself tells visitors, and has a form that may still work
+    });
+    sendPage(res, homePage(places));
+  });
+  app.get("/mexican-food/:city", handle("The page could not be loaded", async (req, res, next) => {
+    const html = cityPage(await publicPlaces(), req.params.city);
+    if (!html) return next();
+    sendPage(res, html);
+  }));
+  app.get("/restaurants/:slug", handle("The page could not be loaded", async (req, res, next) => {
+    const found = restaurantPage(await publicPlaces(), req.params.slug, { canRate: Boolean(accounts) });
+    if (!found) return next();
+    if (found.moved) return res.redirect(301, found.moved);
+    sendPage(res, found.html);
+  }));
+  app.get("/robots.txt", (req, res) => res.type("text").send(`User-agent: *\nDisallow:\n\nSitemap: ${SITE}/sitemap.xml\n`));
+  app.get("/sitemap.xml", handle("The sitemap could not be loaded", async (req, res) => {
+    res.type("application/xml").send(sitemap(await publicPlaces()));
+  }));
   app.use(express.static(path.join(__dirname, "public")));
 
   // Before the smaller limit below, because a suggestion can hold a photo.
@@ -175,7 +214,7 @@ function createApp({ guide, accounts = null, adminToken, fetch }) {
 
   app.get("/api/places", handle("The restaurants could not be loaded", async (req, res) => {
     res.set("Cache-Control", "no-cache"); // ask each time, but send it again only if it changed
-    res.json({ places: (await guide.list()).map(publicPlace) });
+    res.json({ places: await publicPlaces() });
   }));
 
   app.get("/api/photos/:id", handle("The photo could not be loaded", async (req, res) => {

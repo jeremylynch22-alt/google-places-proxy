@@ -101,11 +101,7 @@ button {
   min-width: 0;
 }
 
-.hero h1 {
-  margin: 0;
-}
-
-.hero h1 img {
+.hero .wordmark {
   display: block;
   width: min(100%, 660px);
   height: auto;
@@ -119,7 +115,7 @@ button {
 
 .hero .tagline {
   max-width: none;
-  margin-top: 24px;
+  margin: 24px 0 0;
   font: 700 clamp(26px, 3.1vw, 40px)/1.05 var(--display);
   text-wrap: balance;
 }
@@ -560,6 +556,147 @@ footer nav a {
   padding: 12px 0;
 }
 
+/* Links to the city pages, and the city and restaurant pages themselves (pages.js) */
+
+.city-links {
+  margin-top: 72px;
+}
+
+.city-links h2, .page h2 {
+  margin: 44px 0 14px;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.city-links ul, .plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.city-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+
+.city-links a {
+  display: inline-block;
+  padding: 10px 0;
+  color: inherit;
+  font-weight: 600;
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.page a {
+  color: inherit;
+}
+
+.page h1 {
+  margin: 0;
+  font-size: clamp(40px, 6vw, 60px);
+  line-height: 1;
+}
+
+.page .lead {
+  max-width: 40em;
+  font-size: 18px;
+}
+
+.breadcrumbs {
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+
+.breadcrumbs a {
+  display: inline-block;
+  padding: 10px 0;
+}
+
+.plain-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  column-gap: 40px;
+}
+
+.plain-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 3px dotted var(--brown);
+}
+
+.plain-list h3 {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.05;
+}
+
+.plain-list p {
+  margin: 4px 0 0;
+  font-size: 15px;
+}
+
+.plain-list .maps-link {
+  flex: none;
+  padding: 12px 0;
+  font-size: 15px;
+}
+
+.review-page {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--cream);
+}
+
+.review-page .photo {
+  height: 100%;
+  min-height: 240px;
+}
+
+.review-page > div {
+  padding: clamp(20px, 4vw, 36px);
+}
+
+.review-page h1 {
+  color: var(--red);
+}
+
+.review-page .rating {
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  margin: 20px 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.review-page .score {
+  margin: 0;
+}
+
+.review-page .written-review {
+  font-size: 18px;
+}
+
+.page ~ footer p a {
+  display: inline;
+  margin: 0;
+}
+
+a.watch {
+  color: var(--cream);
+  text-decoration: none;
+}
+
 /* Suggest a restaurant */
 
 .suggest {
@@ -948,6 +1085,10 @@ footer nav a {
 }
 
 @media (max-width: 700px) {
+  .review-page .photo {
+    height: 320px;
+  }
+
   .hero {
     padding: 16px var(--gutter) 28px;
   }

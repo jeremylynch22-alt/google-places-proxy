@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Jerberto's San Diego Mexican Food Map</title>
+  <!-- head -->
   <meta name="theme-color" content="#C93D1B" />
   <link rel="icon" href="images/icon.png" />
   <link rel="apple-touch-icon" href="images/icon.png" />
@@ -19,8 +19,8 @@
     <div class="brand">
       <img class="hero-mark" src="images/logo-mark.webp" alt="" width="462" height="477" />
       <div class="hero-text">
-        <h1><img src="images/logo-wordmark.webp" alt="Jerberto’s" width="1524" height="346" /></h1>
-        <p class="tagline">San Diego’s Mexican food, rated by Jerberto</p>
+        <img class="wordmark" src="images/logo-wordmark.webp" alt="Jerberto’s" width="1524" height="346" />
+        <h1 class="tagline">San Diego’s Mexican food, rated by Jerberto</h1>
         <p>The places Jerberto has eaten at get a score. The rest are still to try.</p>
         <p class="social">Follow @sdjerbertos on <span><a href="https://www.instagram.com/sdjerbertos/">Instagram</a> and <a href="https://www.youtube.com/@sdjerbertos">YouTube</a></span></p>
       </div>
@@ -47,9 +47,9 @@
 
     <div id="map" hidden></div>
     <div id="results">
-      <section id="reviewedSection" hidden>
+      <section id="reviewedSection">
         <h2>Jerberto’s menu</h2>
-        <div id="reviewed" class="cards"></div>
+        <div id="reviewed" class="cards"><!-- reviewed --></div>
         <button id="moreReviewed" class="more" type="button" hidden></button>
       </section>
       <section id="othersSection" hidden>
@@ -60,6 +60,8 @@
     </div>
 
     <p id="status" class="message" role="status">Loading restaurants...</p>
+
+    <!-- cities -->
 
     <section class="suggest" id="suggest">
       <h2>Know a place we’re missing? Got a photo?</h2>
@@ -91,6 +93,7 @@
     <nav aria-label="Legal"><a href="terms.html">Terms</a> <a href="privacy.html">Privacy</a></nav>
   </footer>
 
+  <script src="shared.js" defer></script>
   <script src="script.js" defer></script>
   <script src="accounts.js" defer></script>
 </body>

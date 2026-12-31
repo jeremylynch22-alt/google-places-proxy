@@ -1,4 +1,4 @@
-// The editing page, demo.html?edit=1. Runs after script.js and uses its functions.
+// The editing page, /?edit=1. Runs after script.js and uses its functions.
 // Forms are kept while the list is redrawn, so nothing typed gets lost.
 
 let password = "";
