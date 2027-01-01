@@ -169,7 +169,10 @@ function page({ crumbs, name, content, data = [], ...details }) {
 </head>
 <body>
   <header class="hero legal-hero">
-    <a href="/"><img src="/images/logo-wordmark.webp" alt="Jerberto’s home" width="1524" height="346" /></a>
+    <a class="legal-logo" href="/">
+      <img class="legal-mark" src="/images/logo-mark.webp" alt="" width="462" height="477" />
+      <img src="/images/logo-wordmark.webp" alt="Jerberto’s home" width="1524" height="346" />
+    </a>
     ${MENU}
   </header>
   <div class="awning" aria-hidden="true"></div>

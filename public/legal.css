@@ -7,10 +7,23 @@
   gap: 16px;
 }
 
-.legal-hero img {
+.legal-logo {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 20px);
+  min-width: 0;
+}
+
+.legal-logo img {
   display: block;
-  width: min(70vw, 300px);
+  min-width: 0;
+  width: 300px;
   height: auto;
+}
+
+.legal-logo .legal-mark {
+  flex: none;
+  width: clamp(64px, 12vw, 110px);
 }
 
 .legal {
