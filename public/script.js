@@ -101,6 +101,14 @@ function byDistance(list) {
   return list.map((place) => [far(place), place]).sort(([a], [b]) => (a === b ? 0 : a - b)).map(([, place]) => place);
 }
 
+function createAddress(place) {
+  const line = element("p", {}, place.address || place.region);
+  if (here && place.lat !== null) {
+    line.prepend(element("strong", { className: "distance", textContent: milesText(distance(here, place)) }), " ");
+  }
+  return line;
+}
+
 // One list, closest first, where the rated places keep their cards.
 function drawNear(shown) {
   for (const id of ["reviewedSection", "favoritesSection", "othersSection"]) $(id).hidden = true;
@@ -244,14 +252,6 @@ function createReviews(place) {
   buttons.append(button);
   if (place.videoUrl) buttons.append(createWatchButton(place));
   return [buttons, review];
-}
-
-function createAddress(place) {
-  const line = element("p", {}, place.address || place.region);
-  if (here && place.lat !== null) {
-    line.prepend(element("strong", { className: "distance", textContent: milesText(distance(here, place)) }), " ");
-  }
-  return line;
 }
 
 // A place Jerberto has reviewed. Its name leads to its own page.
@@ -411,7 +411,7 @@ async function createMap() {
 }
 
 function showPopup(place) {
-  const content = element("div", {}, element("h3", { textContent: place.name }), createAddress(place), directionsLink(place, "See it on Google Maps"));
+  const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), directionsLink(place, "See it on Google Maps"));
   content.append(...createReviews(place), createVisitorRating(place));
   map.easeTo({ center: [place.lng, place.lat] }); // so the popup fits on a phone
   new maplibregl.Popup({ className: "map-popup", anchor: "bottom", offset: place.jerbertoRating === null ? 8 : 26, maxWidth: "280px" })

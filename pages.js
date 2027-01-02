@@ -2,10 +2,11 @@
 // each city, and a page for each restaurant Jerberto has reviewed. Restaurants without a review
 // get no page of their own, because Google treats lots of near-empty pages as spam.
 
+const { distance } = require("./public/distance");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { distance, drawingFor, isReviewed, simplify } = require("./public/shared");
+const { drawingFor, isReviewed, simplify } = require("./public/shared");
 
 const SITE = "https://jerbertos.com";
 const HOME = fs.readFileSync(path.join(__dirname, "pages/home.html"), "utf8");
