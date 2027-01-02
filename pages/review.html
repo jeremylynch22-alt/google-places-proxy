@@ -34,6 +34,7 @@
     <section id="choose" hidden>
       <h1 tabindex="-1">Where are you?</h1>
       <p id="done" class="quick-done" role="status" hidden></p>
+      <button id="donePosting" type="button" hidden>Get the title and caption for your video</button>
       <div id="drafts" hidden>
         <h2>Not saved yet</h2>
         <div id="draftList" class="choices"></div>
@@ -59,10 +60,20 @@
       <label>A few words <textarea name="writtenReview" maxlength="2000" rows="5"></textarea></label>
       <button>Put it on the site</button>
       <p id="reviewStatus" class="quick-status" role="status"></p>
+      <section id="posting">
+        <h2 tabindex="-1">Posting your video</h2>
+        <p id="titleHint"></p>
+        <label>YouTube title <textarea id="videoTitle" rows="3" readonly></textarea></label>
+        <button type="button" data-copy="videoTitle">Copy the title</button>
+        <label>Caption for YouTube, Instagram and Facebook <textarea id="videoCaption" rows="8" readonly></textarea></label>
+        <button type="button" data-copy="videoCaption">Copy the caption</button>
+        <p id="copyStatus" class="quick-status" role="status"></p>
+      </section>
     </form>
   </main>
 
   <script src="/shared.js" defer></script>
+  <script src="/video-match.js" defer></script>
   <script src="/helpers.js" defer></script>
   <script src="/review.js" defer></script>
 </body>

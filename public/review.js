@@ -172,8 +172,33 @@ function openReview(choice) {
   $("photoLabel").textContent = place.ownPhoto ? "New photo (replaces yours)" : place.visitorPhoto ? "Photo (replaces the visitor’s)" : "Photo";
   $("restored").hidden = !draft;
   $("reviewStatus").textContent = "";
-  $("done").hidden = true;
+  $("done").hidden = $("donePosting").hidden = true;
+  showPosting();
   show("review");
+}
+
+// The caption has what is saved, not what is being typed, so the post and the site say the same.
+function showPosting() {
+  const title = videoTitle(place, places);
+  $("videoTitle").value = title ?? place.name;
+  $("titleHint").textContent = !title || place.videoUrl || place.hidden
+    ? "A public video on YouTube with this title waits on the editing page until you choose where it goes."
+    : "With this title, a public video on YouTube is added to this place by itself.";
+  $("videoCaption").value = videoCaption(place);
+  $("copyStatus").textContent = "";
+}
+
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const text = $(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(text.value);
+      $("copyStatus").textContent = button.dataset.copy === "videoTitle" ? "Copied the title." : "Copied the caption.";
+    } catch {
+      text.select();
+      $("copyStatus").textContent = "Your phone didn’t allow it. The text is selected, so you can copy it yourself.";
+    }
+  });
 }
 
 form.addEventListener("input", () => setDraft(place.id, changes().length ? typed() : null));
@@ -219,8 +244,14 @@ form.addEventListener("submit", async (event) => {
     const { name, page, hidden } = place;
     $("done").replaceChildren(`Saved ${name}. `, hidden ? "It is still hidden from visitors." : page ? element("a", { href: page, textContent: "See its page" }) : "");
     $("search").value = "";
+    const saved = place;
+    $("donePosting").onclick = () => {
+      openReview(saved);
+      $("posting").scrollIntoView();
+      $("posting").querySelector("h2").focus({ preventScroll: true });
+    };
     showChoose();
-    $("done").hidden = false;
+    $("done").hidden = $("donePosting").hidden = false;
   } catch (err) {
     $("reviewStatus").textContent = err.message;
   }

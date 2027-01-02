@@ -9,6 +9,8 @@ const { directionsUrl, mobileKind } = require("../public/directions");
 const { distance, milesText } = require("../public/distance");
 const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
+const { createVideos } = require("../videos");
+const { matchVideo, videoCaption, videoTitle } = require("../public/video-match");
 const { createVisits } = require("../visits");
 const { isShort, youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
@@ -50,7 +52,8 @@ async function start(t, { data, adminToken = "secret", withAccounts = true, now,
   const guide = createGuide({ db, restaurants: BASE });
   const visits = createVisits({ db, now });
   const accounts = withAccounts ? createAccounts({ ...firebase, db, guide, apiKey: "web-key" }) : null;
-  const server = createApp({ guide, visits, accounts, adminToken, summaryKeyHash, fetch: fetchStill }).listen(0);
+  const videos = createVideos({ db, guide, channel: "our-channel", key: "secret", fetch: fetchStill });
+  const server = createApp({ guide, visits, accounts, videos, adminToken, summaryKeyHash, fetch: fetchStill }).listen(0);
   t.after(() => server.close());
   const call = (path, { method = "GET", body, token, headers = {} } = {}) =>
     fetch(`http://127.0.0.1:${server.address().port}${path}`, {
@@ -76,7 +79,7 @@ async function start(t, { data, adminToken = "secret", withAccounts = true, now,
       return { status: response.status, set, ...(await response.json()) };
     };
   };
-  return { db, visits, call, places, save, stills, firebase, browser };
+  return { db, videos, visits, call, places, save, stills, firebase, browser };
 }
 
 test("the restaurant list is complete, valid and holds nothing private", () => {
@@ -584,7 +587,7 @@ test("uses the upright picture for Shorts only", async (t) => {
   await save("b", { videoUrl: "https://youtube.com/shorts/missing-video" });
   assert.deepEqual(stills.map((url) => url.replace("https://i.ytimg.com/vi/", "")), [
     "first-video/oardefault.jpg", "second-video/maxresdefault.jpg",
-    "missing-video/oardefault.jpg", "missing-video/maxresdefault.jpg", "missing-video/hqdefault.jpg",
+    "missing-video/oardefault.jpg", "missing-video/oar2.jpg", "missing-video/maxresdefault.jpg", "missing-video/hqdefault.jpg",
   ]);
 });
 
@@ -714,4 +717,118 @@ test("distances are in miles and close to the real ones", () => {
   assert.equal(milesText(0.05), "Under 0.1 mi");
   assert.equal(milesText(1.609 * 2.34), "2.3 mi");
   assert.equal(milesText(1.609 * 9.96), "10 mi");
+});
+
+const entry = ({ id, title, channel = "our-channel", short = true }) => `<entry><id>yt:video:${id}</id><yt:videoId>${id}</yt:videoId>
+  <yt:channelId>${channel}</yt:channelId><title>${title}</title>
+  <link rel="alternate" href="https://www.youtube.com/${short ? "shorts/" : "watch?v="}${id}"/><published>2027-01-02T01:00:00+00:00</published></entry>`;
+const feedOf = (...entries) => `<?xml version="1.0"?><feed><title>Jerberto’s</title>${entries.map(entry).join("")}</feed>`;
+
+test("every restaurant's suggested video title leads back to it", () => {
+  const sample = restaurants.filter((place, number) => number % 10 === 0 || /roberto|rubio|los tacos/i.test(place.name));
+  for (const place of sample) {
+    const title = videoTitle(place, restaurants);
+    assert.ok(title && title.length <= 100, place.name);
+    const match = matchVideo(title, restaurants);
+    assert.ok(match.clear && match.places[0].id === place.id, title);
+  }
+});
+
+test("a video title only counts as clear if it says which restaurant it is", () => {
+  const place = (id, name, address) => ({ id, name, address });
+  const places = [
+    place("1", "Roberto's Taco Shop", "10 Scott St, San Diego, CA 92106"), place("2", "Roberto's Taco Shop", "20 W Main St Ste 5, San Diego, CA 92101"),
+    place("3", "Roberto's Taco Shop", "30 Broadway, Vista, CA 92084"), place("4", "Roberto's Taco Shop Rancho Bernardo", "40 Bernardo Center Dr, San Diego, CA 92128"),
+    place("5", "Birrieria", "50 Newton Ave, San Diego, CA 92113"), place("6", "Los Tacos", "60 A St, Vista, CA 92084"), place("7", "Los Tacos Locos", "70 B St, Vista, CA 92084"),
+  ];
+  const check = (title, ids, clear) => {
+    const match = matchVideo(title, places);
+    assert.deepEqual([match.places.map(({ id }) => id).join(""), match.clear], [ids, clear], title);
+  };
+  check("ROBERTO’S TACO SHOP, Vista | Review", "3", true);
+  check("Roberto's Taco Shop, West Main Street", "2", true);
+  check("Roberto's Taco Shop, Bernardo Center Dr", "4", true);
+  check("Roberto's Taco Shop, San Diego", "12", false);
+  check("Roberto's Taco Shop", "123", false);
+  check("Los Tacos Locos, Vista", "7", true);
+  check("Best birrieria in San Diego", "5", false);
+  check("Birrieria vs Los Tacos, Vista", "6", false);
+  check("My salsa recipe", "", false);
+});
+
+test("the caption has what is saved and fits on Instagram", () => {
+  const place = { name: "Alpha", address: "1 Main St", jerbertoRating: 4.5, burritoScore: 4, orderPrice: 18.5, writtenReview: "Great salsa", page: "/restaurants/alpha" };
+  assert.match(videoCaption(place), /^Alpha, 1 Main St\nJerberto’s Rating: 4\.5 out of 5\nCarne asada burrito: 4\.0\nPrice for both: \$18\.50\n\nGreat salsa\n\n.*jerbertos\.com\/restaurants\/alpha\n/);
+  assert.ok(videoCaption({ ...place, writtenReview: "x".repeat(2000) }).length <= 2200);
+  assert.ok(!videoCaption({ name: "Alpha", address: "", jerbertoRating: null }).includes("Rating"));
+});
+
+test("puts a new YouTube review on the restaurant its title names", async (t) => {
+  const { videos, places, save, call, db } = await start(t);
+  const urls = async () => Object.fromEntries((await places()).map(({ id, videoUrl }) => [id, videoUrl]));
+  const waiting = async () => (await (await call("/api/editor", { token: "secret" })).json()).videos;
+
+  await videos.read(feedOf({ id: "salsa-video", title: "My salsa" }, { id: "other-video", title: "Alpha Tacos, San Diego", channel: "another" }));
+  assert.deepEqual(await urls(), { a: null, b: null });
+  assert.equal(db.data.youtubeVideos, undefined);
+
+  // The newest comes first in the feed, and the title is corrected later.
+  await videos.read(feedOf({ id: "alpha-video2", title: "Alpha Tacos, San Diego again" }, { id: "alpha-video1", title: "Alpha Tacos, San Diego &amp; more" }, { id: "beta-video", title: "Beta Burritos" }));
+  assert.deepEqual(await urls(), { a: "https://www.youtube.com/shorts/alpha-video1", b: null });
+  assert.ok((await places()).find(({ id }) => id === "a").photo);
+  assert.deepEqual((await waiting()).map(({ id, placeIds }) => [id, placeIds]), [["beta-video", ["b"]], ["alpha-video2", ["a"]]]);
+  await videos.read(feedOf({ id: "beta-video", title: "Beta Burritos, Encinitas" }));
+  assert.equal((await urls()).b, "https://www.youtube.com/shorts/beta-video");
+
+  const chosen = await call("/api/videos/alpha-video2", { method: "PUT", token: "secret", body: { placeId: "a" } });
+  assert.equal((await chosen.json()).youtubeId, "alpha-video2");
+  assert.deepEqual(await waiting(), []);
+  assert.equal((await call("/api/videos/alpha-video2", { method: "PUT", token: "secret", body: { placeId: "b" } })).status, 404);
+  assert.equal((await call("/api/videos/alpha-video2", { method: "DELETE" })).status, 401);
+
+  // An editing page that was opened earlier doesn't know the video and doesn't send it.
+  await save("b", { jerbertoRating: 4 });
+  assert.equal((await urls()).b, "https://www.youtube.com/shorts/beta-video");
+  // What Jerberto removes stays removed.
+  await save("b", { videoUrl: null });
+  await videos.read(feedOf({ id: "beta-video", title: "Beta Burritos, Encinitas" }));
+  assert.equal((await urls()).b, null);
+});
+
+test("a dismissed video comes back only with a new title", async (t) => {
+  const { videos, call } = await start(t);
+  const waiting = async () => (await (await call("/api/editor", { token: "secret" })).json()).videos.length;
+  await videos.read(feedOf({ id: "alpha-video", title: "Alpha Tacos" }));
+  assert.equal(await waiting(), 1);
+  assert.equal((await call("/api/videos/alpha-video", { method: "DELETE", token: "secret" })).status, 200);
+  await videos.read(feedOf({ id: "alpha-video", title: "Alpha Tacos" }));
+  assert.equal(await waiting(), 0);
+  await videos.read(feedOf({ id: "alpha-video", title: "Alpha Tacos!" }));
+  assert.equal(await waiting(), 1);
+});
+
+test("a Short added with another kind of link gets the upright player", async (t) => {
+  const { videos, save, places } = await start(t);
+  await save("a", { videoUrl: "https://youtu.be/alpha-video" });
+  await videos.read(feedOf({ id: "alpha-video", title: "Lunch" }));
+  const [place] = await places();
+  assert.deepEqual([place.videoUrl, place.upright], ["https://www.youtube.com/shorts/alpha-video", true]);
+});
+
+test("only takes signed notices, and only for Jerberto's channel", async (t) => {
+  const { videos, call, places } = await start(t);
+  const ask = (topic, mode = "subscribe") => call(`/api/youtube?${new URLSearchParams({ "hub.mode": mode, "hub.topic": topic, "hub.challenge": "12345" })}`);
+  const answer = await ask(videos.topic);
+  assert.deepEqual([answer.status, await answer.text()], [200, "12345"]);
+  assert.match(answer.headers.get("content-type"), /^text\/plain/);
+  assert.equal((await ask("https://example.com")).status, 404);
+  assert.equal((await ask(videos.topic, "unsubscribe")).status, 404);
+
+  const body = Buffer.from(feedOf({ id: "alpha-video", title: "Alpha Tacos, San Diego", short: false }));
+  const send = (signature) => call("/api/youtube", { method: "POST", body, headers: { "Content-Type": "application/atom+xml", ...(signature && { "X-Hub-Signature": signature }) } });
+  for (const wrong of [null, "sha1=abc", `sha1=${"0".repeat(40)}`]) assert.equal((await send(wrong)).status, 204);
+  assert.equal((await places())[0].videoUrl, null);
+  const secret = crypto.createHmac("sha256", "secret").update("youtube notices").digest("hex");
+  assert.equal((await send(`sha1=${crypto.createHmac("sha1", secret).update(body).digest("hex")}`)).status, 204);
+  assert.equal((await places())[0].videoUrl, "https://www.youtube.com/shorts/alpha-video"); // found out by asking YouTube
 });

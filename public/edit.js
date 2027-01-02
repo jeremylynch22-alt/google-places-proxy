@@ -58,7 +58,7 @@ function showLogin() {
   tools.replaceChildren(form);
 }
 
-function showTools({ oldReviews, suggestions }) {
+function showTools({ oldReviews, suggestions, videos }) {
   const newPlace = element("div");
   const addButton = quietButton("Add a restaurant", () => {
     if (!newPlace.children.length) newPlace.append(createPlaceForm(null, { onClose: () => newPlace.replaceChildren() }));
@@ -66,6 +66,16 @@ function showTools({ oldReviews, suggestions }) {
   const phonePage = element("p", {}, "At a restaurant? ", element("a", { href: "/review", textContent: "Quick review on your phone" }));
   tools.replaceChildren(phonePage, addButton, newPlace);
 
+  if (videos.length) {
+    const section = element(
+      "section",
+      {},
+      element("h2", { textContent: "Your new YouTube videos" }),
+      element("p", { textContent: "Their titles didn’t say clearly enough which restaurant they’re about, or the restaurant already has a video. Choose where each one goes." })
+    );
+    videos.forEach((video) => section.append(createVideo(video)));
+    tools.append(section);
+  }
   if (suggestions.length) {
     const section = element("section", {}, element("h2", { textContent: "Suggestions and photos from visitors" }));
     suggestions.forEach((suggestion) => section.append(createSuggestion(suggestion)));
@@ -179,7 +189,7 @@ function createSuggestion(suggestion) {
         replacing = place.id;
         return `This replaces your own photo of ${place.name}. Press “Use this photo” again to do that.`;
       }
-      replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", { ...place, suggestion: id, usePhoto: true }));
+      replacePlace(await api(`/api/places/${encodeURIComponent(place.id)}`, "PUT", { ...place, videoUrl: undefined, suggestion: id, usePhoto: true }));
       finish(item);
     })));
   }
@@ -194,6 +204,44 @@ function createSuggestion(suggestion) {
   actions.append(
     quietButton("Dismiss", () => attempt(item, message, "Removing...", async () => {
       await api(`/api/suggestions/${encodeURIComponent(id)}`, "DELETE");
+      finish(item);
+    }))
+  );
+  item.append(actions, message);
+  return item;
+}
+
+function createVideo({ id, title, date, url, placeIds }) {
+  const message = element("p");
+  message.setAttribute("role", "status");
+  const possible = placeIds.map((placeId) => places.find((place) => place.id === placeId)).filter(Boolean);
+  const choice = createPlaceChoice(possible.length === 1 ? placeLabel(possible[0]) : "");
+  const item = element(
+    "div",
+    { className: "edit-form" },
+    element("strong", { textContent: title }),
+    element("p", {}, `${date ? `Posted ${date} · ` : ""}`, element("a", { href: url, target: "_blank", rel: "noopener", textContent: "Watch it on YouTube" }))
+  );
+  if (possible.length > 1) {
+    const shortList = element("select", {}, element("option", { value: "", textContent: `Choose from ${possible.length}` }), ...possible.map((place) => element("option", { textContent: placeLabel(place) })));
+    shortList.addEventListener("change", () => (choice.value = shortList.value));
+    item.append(element("label", {}, "Restaurants that fit the title", shortList));
+  }
+  item.append(element("label", {}, possible.length > 1 ? "Or any other restaurant" : "Restaurant", choice));
+  let replacing = null; // the restaurant whose video Jerberto was warned about
+  const actions = element("div", { className: "actions" });
+  actions.append(
+    quietButton("Use this video", () => attempt(item, message, "Saving...", async () => {
+      const place = chosenPlace(choice);
+      if (place.videoUrl && replacing !== place.id) {
+        replacing = place.id;
+        return `This replaces the video that ${place.name} already has. Press “Use this video” again to do that.`;
+      }
+      replacePlace(await api(`/api/videos/${encodeURIComponent(id)}`, "PUT", { placeId: place.id }));
+      finish(item);
+    })),
+    quietButton("Dismiss", () => attempt(item, message, "Removing...", async () => {
+      await api(`/api/videos/${encodeURIComponent(id)}`, "DELETE");
       finish(item);
     }))
   );
@@ -353,7 +401,8 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
         burritoScore: numberOrNull(burrito),
         rolledTacoScore: numberOrNull(rolledTacos),
         orderPrice: numberOrNull(price),
-        videoUrl: video.value.trim() || null,
+        // Left out if it wasn't changed here, because YouTube may have added one since this page was opened.
+        ...((!place.id || video.value.trim() !== (place.videoUrl || "")) && { videoUrl: video.value.trim() || null }),
         writtenReview: written.value,
         hidden: hidden.checked,
         ...extra,
