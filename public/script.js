@@ -5,6 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const MENU_SIZE = 9; // before "Show all"
 const PAGE_SIZE = 48;
+const NEAR_SIZE = 24; // closest places shown at first, and added by "Show more"
 const editMode = new URLSearchParams(location.search).get("edit") === "1";
 
 let places = [];
@@ -13,6 +14,8 @@ let showWholeMenu = false;
 let showAllFavorites = false;
 let othersPage = 1;
 let chosenLetter = null; // the one a visitor jumped to on this page
+let here = null; // { lat, lng } while "Near me" is on. It is never sent to the server.
+let nearShown = NEAR_SIZE;
 let addEditControls = () => {}; // set by edit.js
 let onlyHidden = () => false; // set by edit.js
 let createVisitorRating = () => ""; // set by accounts.js
@@ -81,6 +84,37 @@ function isFavorite(place) {
 function render() {
   if (!loaded) return;
   const shown = visiblePlaces();
+  $("nearSection").hidden = !here || !shown.length;
+  if (here) drawNear(shown);
+  else drawSections(shown);
+  let status = "";
+  if (!shown.length) {
+    status = $("reviewedOnly").checked ? "Jerberto hasn’t rated a place like that yet." : "No restaurants found. If we’re missing one, suggest it below.";
+  }
+  $("status").textContent = status;
+  drawPlaces(shown);
+}
+
+// Without a position on the map, a place comes last.
+function byDistance(list) {
+  const far = (place) => (place.lat === null ? Infinity : distance(here, place));
+  return list.map((place) => [far(place), place]).sort(([a], [b]) => (a === b ? 0 : a - b)).map(([, place]) => place);
+}
+
+// One list, closest first, where the rated places keep their cards.
+function drawNear(shown) {
+  for (const id of ["reviewedSection", "favoritesSection", "othersSection"]) $(id).hidden = true;
+  for (const id of ["reviewed", "favorites", "others"]) $(id).replaceChildren();
+  const closest = byDistance(shown).slice(0, nearShown);
+  $("near").replaceChildren(...closest.map((place) => {
+    if (isReviewed(place)) return createCard(place);
+    return isFavorite(place) ? createFavorite(place) : createRow(place);
+  }));
+  $("moreNear").hidden = closest.length === shown.length;
+}
+
+function drawSections(shown) {
+  $("near").replaceChildren();
   const reviewed = shown.filter(isReviewed).sort((a, b) => (b.jerbertoRating ?? -1) - (a.jerbertoRating ?? -1));
   const favorites = shown.filter(isFavorite).sort(({ visitorRating: a }, { visitorRating: b }) => b.average - a.average || b.count - a.count);
   const others = shown.filter((place) => !isReviewed(place) && !isFavorite(place));
@@ -96,12 +130,6 @@ function render() {
   $("reviewedSection").hidden = !reviewed.length;
   $("favoritesSection").hidden = !favorites.length;
   $("othersSection").hidden = !others.length;
-  let status = "";
-  if (!shown.length) {
-    status = $("reviewedOnly").checked ? "Jerberto hasn’t rated a place like that yet." : "No restaurants found. If we’re missing one, suggest it below.";
-  }
-  $("status").textContent = status;
-  drawPlaces(shown);
 }
 
 const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
@@ -218,13 +246,21 @@ function createReviews(place) {
   return [buttons, review];
 }
 
+function createAddress(place) {
+  const line = element("p", {}, place.address || place.region);
+  if (here && place.lat !== null) {
+    line.prepend(element("strong", { className: "distance", textContent: milesText(distance(here, place)) }), " ");
+  }
+  return line;
+}
+
 // A place Jerberto has reviewed. Its name leads to its own page.
 function createCard(place) {
   const name = place.page ? element("a", { href: place.page, textContent: place.name }) : place.name;
   const top = element(
     "div",
     { className: "card-top" },
-    element("div", {}, element("h3", {}, name), element("p", { textContent: place.address || place.region }))
+    element("div", {}, element("h3", {}, name), createAddress(place))
   );
   if (place.jerbertoRating !== null) {
     const score = element("div", { className: "score", textContent: place.jerbertoRating.toFixed(1) });
@@ -253,7 +289,7 @@ function createFavorite(place) {
   const top = element(
     "div",
     { className: "card-top" },
-    element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region })),
+    element("div", {}, element("h3", { textContent: place.name }), createAddress(place)),
     score
   );
   const bottom = element("div", { className: "card-bottom" }, directionsLink(place, "See it on Google Maps"), createVisitorRating(place));
@@ -269,7 +305,7 @@ function createRow(place) {
     "article",
     { className: "row" },
     createPhoto(place),
-    element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address || place.region })),
+    element("div", {}, element("h3", { textContent: place.name }), createAddress(place)),
     directionsLink(place, "Google Maps"),
     createVisitorRating(place)
   );
@@ -309,6 +345,7 @@ function showVideo(place) {
 let map = null; // once ready
 let mapLoading = null;
 let markers = [];
+let needsFit = false; // the filters changed while the list was showing
 let pickPosition = null; // set while the editing page waits for a tap on the map
 
 function loadScript(src) {
@@ -374,7 +411,7 @@ async function createMap() {
 }
 
 function showPopup(place) {
-  const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), directionsLink(place, "See it on Google Maps"));
+  const content = element("div", {}, element("h3", { textContent: place.name }), createAddress(place), directionsLink(place, "See it on Google Maps"));
   content.append(...createReviews(place), createVisitorRating(place));
   map.easeTo({ center: [place.lng, place.lat] }); // so the popup fits on a phone
   new maplibregl.Popup({ className: "map-popup", anchor: "bottom", offset: place.jerbertoRating === null ? 8 : 26, maxWidth: "280px" })
@@ -406,11 +443,17 @@ function drawPlaces(shown) {
   });
   markers.forEach((marker) => marker.remove());
   markers = located.filter((place) => place.jerbertoRating !== null).map((place) => createMarker(place).addTo(map));
+  if (here) {
+    const dot = element("div", { className: "you-are-here", title: "You are here" });
+    markers.push(new maplibregl.Marker({ element: dot }).setLngLat([here.lng, here.lat]).addTo(map));
+  }
 }
 
 function fitMap() {
-  const located = visiblePlaces().filter((place) => place.lat !== null);
-  if (!map || $("map").hidden || !located.length) return;
+  needsFit = !map || $("map").hidden;
+  let located = visiblePlaces().filter((place) => place.lat !== null);
+  if (needsFit || !located.length) return;
+  if (here) located = [here, ...byDistance(located).slice(0, 8)];
   const bounds = new maplibregl.LngLatBounds();
   located.forEach(({ lng, lat }) => bounds.extend([lng, lat]));
   map.fitBounds(bounds, { padding: 40, maxZoom: 15, animate: false });
@@ -424,7 +467,11 @@ function showMapView(showMap) {
 
 async function openMap() {
   showMapView(true);
-  if (map) return map.resize();
+  if (map) {
+    map.resize();
+    if (needsFit) fitMap();
+    return;
+  }
   $("status").textContent = "Loading the map...";
   mapLoading ??= createMap();
   try {
@@ -543,8 +590,56 @@ $("suggestForm").addEventListener("submit", async (event) => {
 function filtersChanged() {
   othersPage = 1;
   chosenLetter = null;
+  nearShown = NEAR_SIZE;
   render();
 }
+
+// "Near me" asks the browser for the location, and pressing it again forgets it.
+
+const LOCATION_ERRORS = {
+  1: "We can’t see your location. Allow it for this site in your browser’s settings, then press “Near me” again.",
+  3: "Finding your location took too long. Please try again.",
+};
+
+function setHere(position) {
+  here = position;
+  $("nearMe").setAttribute("aria-pressed", String(Boolean(here)));
+  filtersChanged();
+  fitMap();
+}
+
+async function findMe() {
+  $("nearStatus").textContent = "Finding your location...";
+  try {
+    const { coords } = await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 15_000, maximumAge: 60_000 });
+    });
+    $("region").value = "All"; // the closest place may be in another region
+    setHere({ lat: coords.latitude, lng: coords.longitude });
+    const rough = coords.accuracy > 1500; // meters
+    $("nearStatus").textContent = rough
+      ? "Your device only shared a rough location, so these distances may be off."
+      : "Closest first. Distances are in a straight line.";
+  } catch (err) {
+    $("nearStatus").textContent = LOCATION_ERRORS[err.code] || "Your location can’t be found right now. You can search by city instead.";
+  }
+}
+
+let finding = false;
+$("nearMe").addEventListener("click", async () => {
+  if (finding) return;
+  if (here) {
+    $("nearStatus").textContent = "";
+    return setHere(null);
+  }
+  finding = true;
+  await findMe();
+  finding = false;
+});
+$("moreNear").addEventListener("click", () => {
+  nearShown += NEAR_SIZE;
+  render();
+});
 $("region").addEventListener("change", () => {
   filtersChanged();
   fitMap();

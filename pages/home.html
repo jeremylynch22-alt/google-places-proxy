@@ -33,6 +33,8 @@
     <div class="filters">
       <input type="search" id="search" aria-label="Search by name or city" placeholder="Search by name or city" />
 
+      <button id="nearMe" type="button" aria-pressed="false">Near me</button>
+
       <select id="region" aria-label="Region">
         <option value="All">All regions</option>
         <option value="North Coastal">North Coastal</option>
@@ -45,9 +47,15 @@
 
       <label class="check"><input type="checkbox" id="reviewedOnly" /> Only places Jerberto rated</label>
     </div>
+    <p id="nearStatus" class="near-status" role="status"></p>
 
     <div id="map" hidden></div>
     <div id="results">
+      <section id="nearSection" hidden>
+        <h2>Closest to you</h2>
+        <div id="near" class="near"></div>
+        <button id="moreNear" class="more" type="button" hidden>Show more</button>
+      </section>
       <section id="reviewedSection">
         <h2>Jerberto’s menu</h2>
         <div id="reviewed" class="cards"><!-- reviewed --></div>

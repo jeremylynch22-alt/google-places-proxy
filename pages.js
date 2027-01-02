@@ -5,7 +5,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { drawingFor, isReviewed, simplify } = require("./public/shared");
+const { distance, drawingFor, isReviewed, simplify } = require("./public/shared");
 
 const SITE = "https://jerbertos.com";
 const HOME = fs.readFileSync(path.join(__dirname, "pages/home.html"), "utf8");
@@ -229,11 +229,6 @@ function cityPage(places, id) {
     <p class="lead">Know a place we’re missing? <a href="/#suggest">Tell Jerberto</a>.</p>
     ${cityLinks([...cities.values()].filter((other) => other !== city), "Other cities")}`,
   });
-}
-
-// Kilometers, good enough for sorting within the county.
-function distance(a, b) {
-  return Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 93);
 }
 
 // Returns { html }, { moved: path } if the restaurant's name has changed since, or null.
