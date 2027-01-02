@@ -149,6 +149,13 @@ function createGuide({ db, restaurants }) {
       return docs.map((doc) => ({ ...doc.data(), id: doc.id })).sort((a, b) => a.date.localeCompare(b.date));
     },
 
+    // How many are waiting for Jerberto. A suggestion with a photo counts as a photo.
+    async waiting() {
+      const all = await this.suggestions();
+      const photos = all.filter(({ photo }) => photo).length;
+      return { photos, suggestions: all.length - photos };
+    },
+
     async suggestedPhoto(id) {
       const doc = await db.collection("suggestionPhotos").doc(id).get();
       if (!doc.exists) return null;
