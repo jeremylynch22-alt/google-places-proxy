@@ -7,7 +7,8 @@ const { cleanJpeg } = require("./jpeg");
 const { createLimiter } = require("./limiter");
 const { SITE, cityPage, homePage, pagePath, pagePaths, restaurantPage, sitemap } = require("./pages");
 const { isRobot } = require("./visits");
-const { isShort, videoStill, youtubeId } = require("./youtube");
+const { savePicture } = require("./videos");
+const { isShort, youtubeId } = require("./youtube");
 
 const COUNTY = { south: 32.5, north: 33.6, west: -117.7, east: -116.0 };
 const MAX_PHOTO_BYTES = 900_000; // a Firestore document holds up to 1 MiB
@@ -145,8 +146,8 @@ function publicPlace(place) {
   };
 }
 
-// Without accounts, the site works but nobody can sign up or rate.
-function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash = null, fetch }) {
+// Without accounts, the site works but nobody can sign up or rate. Without videos, it doesn't follow YouTube.
+function createApp({ guide, visits, accounts = null, videos = null, adminToken, summaryKeyHash = null, fetch }) {
   const app = express();
   const suggestionLimit = createLimiter({ perVisitor: 5, total: 60 });
   const passwordLimit = createLimiter({ perVisitor: 20, total: Infinity });
@@ -241,6 +242,18 @@ function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash 
       return res.status(503).json({ error: `Jerberto has a full plate of ${jpeg ? "photos" : "suggestions"}. Please try again later.` });
     }
     res.status(201).json({});
+  }));
+
+  // YouTube's notices about Jerberto's channel. First it asks whether we want them.
+  app.get("/api/youtube", (req, res) => {
+    const { "hub.mode": mode, "hub.topic": topic, "hub.challenge": challenge } = req.query;
+    if (!videos || mode !== "subscribe" || topic !== videos.topic || typeof challenge !== "string") return res.status(404).end();
+    res.set("X-Content-Type-Options", "nosniff").type("text").send(challenge);
+  });
+  app.post("/api/youtube", express.raw({ type: () => true, limit: "100kb" }), handle("The notice could not be handled", async (req, res) => {
+    const isReal = videos && Buffer.isBuffer(req.body) && videos.isSigned(req.body, req.get("X-Hub-Signature"));
+    if (isReal) await videos.read(req.body.toString());
+    res.status(204).end(); // also for a false one, as the standard asks
   }));
 
   app.use(express.json({ limit: "10kb" }));
@@ -377,28 +390,19 @@ function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash 
 
   // Everything the editing page needs, including what visitors don't see.
   app.get("/api/editor", editorOnly, handle("The editing page could not be loaded", async (req, res) => {
-    const [places, oldReviews, suggestions] = await Promise.all([
-      guide.list({ withHidden: true }), guide.unmatchedReviews(), guide.suggestions(),
+    const [places, oldReviews, suggestions, waitingVideos] = await Promise.all([
+      guide.list({ withHidden: true }), guide.unmatchedReviews(), guide.suggestions(), videos?.waiting() ?? [],
     ]);
-    res.json({ places: places.map(publicPlace), oldReviews, suggestions });
+    res.json({ places: places.map(publicPlace), oldReviews, suggestions, videos: waitingVideos });
   }));
 
-  // Without a photo from Jerberto or a visitor, show a picture from the video.
-  async function withStill(place) {
-    const video = place.videoUrl && youtubeId(place.videoUrl);
-    if (["own", "visitor", video].includes(place.photoFrom)) return place;
-    const still = video && (await videoStill(place.videoUrl, fetch));
-    if (still) return guide.savePhoto(place.id, still, video);
-    return place.photo ? guide.removePhoto(place.id) : place;
-  }
-
-  async function savePlace(id, req, res) {
-    const details = parsePlace(req.body);
+  async function savePlace(id, req, res, old = {}) {
+    const details = parsePlace({ videoUrl: old.videoUrl, ...req.body });
     const oldReview = req.body.oldReview && documentId(req.body.oldReview);
     const suggestion = req.body.suggestion && documentId(req.body.suggestion);
     const photo = suggestion && req.body.usePhoto === true ? await guide.suggestedPhoto(suggestion) : null;
     if (req.body.usePhoto === true && !photo) return res.status(409).json({ error: "That photo is no longer waiting. Reload the page." });
-    res.json(publicPlace(await withStill(await guide.save(id, details, { oldReview, suggestion, photo }))));
+    res.json(publicPlace(await savePicture(guide, await guide.save(id, details, { oldReview, suggestion, photo }), fetch)));
   }
 
   app.post("/api/places", editorOnly, handle("The restaurant could not be saved", (req, res) =>
@@ -406,8 +410,9 @@ function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash 
 
   app.put("/api/places/:id", editorOnly, handle("The restaurant could not be saved", async (req, res) => {
     const id = documentId(req.params.id);
-    if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
-    await savePlace(id, req, res);
+    const old = await guide.get(id);
+    if (!old) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    await savePlace(id, req, res, old);
   }));
 
   // Changes only the parts of the review that were sent.
@@ -441,7 +446,7 @@ function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash 
   app.delete("/api/photos/:id", editorOnly, handle("The photo could not be removed", async (req, res) => {
     const id = documentId(req.params.id);
     if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
-    res.json(publicPlace(await withStill(await guide.removePhoto(id))));
+    res.json(publicPlace(await savePicture(guide, await guide.removePhoto(id), fetch)));
   }));
 
   // A photo waiting for Jerberto's approval.
@@ -453,6 +458,20 @@ function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash 
 
   app.delete("/api/suggestions/:id", editorOnly, handle("The suggestion could not be removed", async (req, res) => {
     await guide.dismissSuggestion(documentId(req.params.id));
+    res.json({});
+  }));
+
+  // Videos from YouTube that wait until Jerberto says which restaurant they are about.
+  app.put("/api/videos/:id", editorOnly, handle("The video could not be added", async (req, res) => {
+    const placeId = documentId(req.body?.placeId);
+    if (!(await guide.get(placeId))) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    const place = await videos?.choose(documentId(req.params.id), placeId);
+    if (!place) return res.status(404).json({ error: "That video is no longer waiting. Reload the page." });
+    res.json(publicPlace(place));
+  }));
+
+  app.delete("/api/videos/:id", editorOnly, handle("The video could not be removed", async (req, res) => {
+    await videos?.dismiss(documentId(req.params.id));
     res.json({});
   }));
 

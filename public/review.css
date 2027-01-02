@@ -130,3 +130,20 @@
   margin-top: 12px;
   border-radius: 10px;
 }
+
+.quick #posting {
+  margin-top: 32px;
+  padding: 20px 0 0;
+  border-top: 2px solid var(--brown);
+  border-radius: 0;
+}
+
+.quick #posting button {
+  border: 2px solid var(--brown);
+  background: transparent;
+  color: var(--brown);
+}
+
+#posting h2:focus {
+  outline: 0;
+}
