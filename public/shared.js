@@ -27,7 +27,17 @@ function drawingFor(place) {
 }
 
 function isReviewed(place) {
-  return place.jerbertoRating !== null || Boolean(place.videoUrl || place.writtenReview);
+  return place.jerbertoRating !== null || Boolean(place.videoUrl || place.writtenReview)
+    || (place.burritoScore ?? place.rolledTacoScore ?? null) !== null;
 }
 
-if (typeof module !== "undefined") module.exports = { drawingFor, isReviewed, simplify };
+// What to show about the order Jerberto has everywhere, as [label, value] pairs.
+function orderDetails({ burritoScore = null, rolledTacoScore = null, orderPrice = null }) {
+  return [
+    ["Carne asada burrito", burritoScore?.toFixed(1)],
+    ["Rolled beef tacos", rolledTacoScore?.toFixed(1)],
+    ["Price for both", orderPrice && `$${orderPrice.toFixed(2)}`],
+  ].filter(([, value]) => value);
+}
+
+if (typeof module !== "undefined") module.exports = { drawingFor, isReviewed, orderDetails, simplify };

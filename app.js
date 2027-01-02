@@ -33,12 +33,28 @@ function text(value, label, { max, required = false }) {
   return value;
 }
 
+// Jerberto's score for one dish, in the same steps as a visitor's rating.
+function dishScore(value = null, label) {
+  const isScore = typeof value === "number" && value >= 0 && value <= 5 && Number(value.toFixed(1)) === value;
+  if (value !== null && !isScore) throw new BadRequest(`${label} must be a number from 0 to 5, such as 4 or 4.5, or empty.`);
+  return value;
+}
+
+function dollars(value = null, label) {
+  const isPrice = typeof value === "number" && value > 0 && value <= 200 && Number(value.toFixed(2)) === value;
+  if (value !== null && !isPrice) throw new BadRequest(`${label} must be an amount up to 200 dollars, such as 18.50, or empty.`);
+  return value;
+}
+
 function parsePlace(body) {
   const { jerbertoRating = null, videoUrl = null, region, lat = null, lng = null, hidden = false } = body || {};
   const place = {
     name: text(body?.name, "The name", { max: 100, required: true }),
     address: text(body?.address, "The address", { max: 200 }),
     writtenReview: text(body?.writtenReview, "The written review", { max: 2000 }) || null,
+    burritoScore: dishScore(body?.burritoScore, "The burrito score"),
+    rolledTacoScore: dishScore(body?.rolledTacoScore, "The rolled taco score"),
+    orderPrice: dollars(body?.orderPrice, "The price"),
   };
   if (!Object.hasOwn(regionToZips, region)) throw new BadRequest("Choose a region.");
   if (jerbertoRating !== null && !(typeof jerbertoRating === "number" && jerbertoRating >= 0 && jerbertoRating <= 5)) {
@@ -105,13 +121,16 @@ function sameToken(given, expected) {
 
 // What browsers get. A photo's address changes when the photo does.
 function publicPlace(place) {
-  const { id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, visitorCount, visitorTenths, photo, photoFrom, hidden } = place;
+  const { id, name, address, region, lat, lng, jerbertoRating, videoUrl, writtenReview, burritoScore = null, rolledTacoScore = null, orderPrice = null, visitorCount, visitorTenths, photo, photoFrom, hidden } = place;
   const page = pagePath(place);
   return {
     id, name, address, region, lat, lng, jerbertoRating, videoUrl,
     youtubeId: videoUrl && youtubeId(videoUrl),
     ...(videoUrl && isShort(videoUrl) && { upright: true }),
     ...(writtenReview && { writtenReview }),
+    ...(burritoScore !== null && { burritoScore }),
+    ...(rolledTacoScore !== null && { rolledTacoScore }),
+    ...(orderPrice !== null && { orderPrice }),
     ...(visitorCount > 0 && { visitorRating: { average: Math.round((visitorTenths * 10) / visitorCount) / 100, count: visitorCount } }),
     photo: photo && `/api/photos/${encodeURIComponent(id)}?v=${photo}`,
     ...(photoFrom === "own" && { ownPhoto: true }),

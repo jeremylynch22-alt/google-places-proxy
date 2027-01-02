@@ -206,6 +206,14 @@ function createReviews(place) {
   return [buttons, review];
 }
 
+// Jerberto's scores for the burrito and the rolled tacos, and the price.
+function createOrder(place) {
+  const details = orderDetails(place);
+  if (!details.length) return "";
+  return element("dl", { className: "order" }, ...details.map(([label, value]) =>
+    element("div", {}, element("dt", { textContent: label }), element("dd", { textContent: value }))));
+}
+
 // A place Jerberto has reviewed. Its name leads to its own page.
 function createCard(place) {
   const name = place.page ? element("a", { href: place.page, textContent: place.name }) : place.name;
@@ -222,7 +230,7 @@ function createCard(place) {
   }
   const [buttons, ...review] = createReviews(place);
   const bottom = element("div", { className: "card-bottom" }, directionsLink(place, "See it on Google Maps"), buttons);
-  const body = element("div", { className: "card-body" }, top, bottom, ...review, createVisitorRating(place));
+  const body = element("div", { className: "card-body" }, top, createOrder(place), bottom, ...review, createVisitorRating(place));
   const card = element("article", { className: "card" }, createPhoto(place), body);
   addEditControls(place, body);
   return card;
@@ -363,7 +371,7 @@ async function createMap() {
 
 function showPopup(place) {
   const content = element("div", {}, element("h3", { textContent: place.name }), element("p", { textContent: place.address }), directionsLink(place, "See it on Google Maps"));
-  content.append(...createReviews(place), createVisitorRating(place));
+  content.append(createOrder(place), ...createReviews(place), createVisitorRating(place));
   map.easeTo({ center: [place.lng, place.lat] }); // so the popup fits on a phone
   new maplibregl.Popup({ className: "map-popup", anchor: "bottom", offset: place.jerbertoRating === null ? 8 : 26, maxWidth: "280px" })
     .setLngLat([place.lng, place.lat])
