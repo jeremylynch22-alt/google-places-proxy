@@ -1,5 +1,7 @@
 // The guide's restaurants: the list in data/restaurants.json, plus what Jerberto has entered.
 //   guide/{id}: a restaurant's details as last saved on the editing page
+//     burritoScore, rolledTacoScore and orderPrice are about the order Jerberto has everywhere: a
+//     carne asada burrito with cheese and 3 rolled beef tacos. The price is for both, in dollars.
 //     Also visitorCount and visitorTenths: how many visitors rated it, and the sum of their ratings
 //     times 10. A whole number, so adding and removing ratings never makes it drift.
 //     Each visitor's own ratings are in users/, see accounts.js.

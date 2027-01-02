@@ -293,6 +293,8 @@ function parsePosition(text) {
   return { lat: Number(match[1]), lng: Number(match[2]) };
 }
 
+const numberOrNull = ({ value }) => (value === "" ? null : Number(value));
+
 // For a new restaurant, start has no id. extra goes along with the first save.
 // visitorPhoto: the suggestion in extra has a photo that can be used.
 function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onSaved = onClose }) {
@@ -304,6 +306,9 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
   region.value = place.region || "";
   const position = element("input", { placeholder: "Not on the map yet", value: place.lat != null ? `${place.lat}, ${place.lng}` : "" });
   const rating = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.jerbertoRating ?? "" });
+  const burrito = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.burritoScore ?? "" });
+  const rolledTacos = element("input", { type: "number", min: 0, max: 5, step: 0.1, value: place.rolledTacoScore ?? "" });
+  const price = element("input", { type: "number", min: 0.01, max: 200, step: 0.01, placeholder: "18.50", value: place.orderPrice ?? "" });
   const video = element("input", { type: "url", placeholder: "https://", maxLength: 500, value: place.videoUrl || "" });
   const written = element("textarea", { maxLength: 2000, rows: 5, value: place.writtenReview || "" });
   const photo = element("input", { type: "file", accept: "image/*" });
@@ -323,6 +328,9 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
     positionLabel,
     element("div", { className: "position" }, position, quietButton("Pick on the map", () => pick(form, position, message))),
     element("label", {}, "Jerberto’s Rating (0 to 5)", rating),
+    element("label", {}, "Carne asada burrito score (0 to 5, optional)", burrito),
+    element("label", {}, "Rolled beef tacos score (0 to 5, optional)", rolledTacos),
+    element("label", {}, "Price you paid for both, in dollars (optional)", price),
     element("label", {}, "Video link", video),
     element("label", {}, "Written review (visitors press “Read review” to see it)", written),
     element("label", {}, place.ownPhoto ? "New photo (replaces yours)" : place.visitorPhoto ? "Your photo (replaces the visitor’s)" : "Photo (without one, a YouTube video’s picture is used)", photo),
@@ -340,7 +348,10 @@ function createPlaceForm(start, { extra = {}, visitorPhoto = false, onClose, onS
         address: address.value,
         region: region.value,
         ...parsePosition(position.value),
-        jerbertoRating: rating.value === "" ? null : Number(rating.value),
+        jerbertoRating: numberOrNull(rating),
+        burritoScore: numberOrNull(burrito),
+        rolledTacoScore: numberOrNull(rolledTacos),
+        orderPrice: numberOrNull(price),
         videoUrl: video.value.trim() || null,
         writtenReview: written.value,
         hidden: hidden.checked,
