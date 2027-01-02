@@ -114,9 +114,14 @@ function documentId(value) {
   return value;
 }
 
+const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
+
+function matchesHash(given, hash) {
+  return crypto.timingSafeEqual(Buffer.from(sha256(given)), Buffer.from(hash));
+}
+
 function sameToken(given, expected) {
-  const hash = (value) => crypto.createHash("sha256").update(value).digest();
-  return crypto.timingSafeEqual(hash(given), hash(expected));
+  return matchesHash(given, sha256(expected));
 }
 
 // What browsers get. A photo's address changes when the photo does.
@@ -141,7 +146,7 @@ function publicPlace(place) {
 }
 
 // Without accounts, the site works but nobody can sign up or rate.
-function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
+function createApp({ guide, visits, accounts = null, adminToken, summaryKeyHash = null, fetch }) {
   const app = express();
   const suggestionLimit = createLimiter({ perVisitor: 5, total: 60 });
   const passwordLimit = createLimiter({ perVisitor: 20, total: Infinity });
@@ -258,6 +263,19 @@ function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
 
   app.get("/api/visits", editorOnly, handle("The visitor numbers could not be loaded", async (req, res) => {
     res.json(await visits.report());
+  }));
+
+  // For the weekly summary, which has its own key instead of the editing password. Only totals belong here.
+  app.get("/api/summary", handle("The summary could not be loaded", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (passwordLimit.isFull(visitor(req))) return res.status(429).json({ error: "Too many wrong keys. Try again in an hour." });
+    const given = /^Bearer (.+)$/.exec(req.get("Authorization") || "")?.[1];
+    if (!summaryKeyHash || !given || !matchesHash(given, summaryKeyHash)) {
+      passwordLimit.add(visitor(req));
+      return res.status(401).json({ error: "Wrong key." });
+    }
+    const [visitTotals, waiting, accountCount] = await Promise.all([visits.summary(), guide.waiting(), accounts?.count() ?? null]);
+    res.json({ visits: visitTotals, waiting, accounts: accountCount });
   }));
 
   app.get("/api/photos/:id", handle("The photo could not be loaded", async (req, res) => {

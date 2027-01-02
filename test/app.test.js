@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { test } = require("node:test");
@@ -38,7 +39,7 @@ function visitorJpeg({ width = 800, extra = [], end = [0xff, 0xd9] } = {}) {
   ]);
 }
 
-async function start(t, { data, adminToken = "secret", withAccounts = true, now } = {}) {
+async function start(t, { data, adminToken = "secret", withAccounts = true, now, summaryKeyHash } = {}) {
   const db = fakeDb(data);
   const stills = [];
   const fetchStill = async (url) => {
@@ -49,7 +50,7 @@ async function start(t, { data, adminToken = "secret", withAccounts = true, now 
   const guide = createGuide({ db, restaurants: BASE });
   const visits = createVisits({ db, now });
   const accounts = withAccounts ? createAccounts({ ...firebase, db, guide, apiKey: "web-key" }) : null;
-  const server = createApp({ guide, visits, accounts, adminToken, fetch: fetchStill }).listen(0);
+  const server = createApp({ guide, visits, accounts, adminToken, summaryKeyHash, fetch: fetchStill }).listen(0);
   t.after(() => server.close());
   const call = (path, { method = "GET", body, token, headers = {} } = {}) =>
     fetch(`http://127.0.0.1:${server.address().port}${path}`, {
@@ -646,6 +647,41 @@ test("counts visits and page views, and keeps only totals", async (t) => {
   await visits.save();
   await visits.save();
   assert.deepEqual(db.data.visits["2027-01"].days, { "2027-01-01": { visits: 2, views: 2 } });
+});
+
+test("the weekly summary's key opens only the totals", async (t) => {
+  const key = "summary-key";
+  const { call, save } = await start(t, {
+    now: () => Date.parse("2027-01-11T18:41:00Z"),
+    summaryKeyHash: crypto.createHash("sha256").update(key).digest("hex"),
+    data: {
+      visits: {
+        "2026-12": { days: { "2026-12-27": { visits: 50, views: 50 }, "2026-12-31": { visits: 2, views: 3 } }, pages: { "/": 53 }, sources: { Google: 52 } },
+        "2027-01": {
+          days: { "2027-01-03": { visits: 1, views: 1 }, "2027-01-04": { visits: 4, views: 6 }, "2027-01-10": { visits: 1, views: 1 }, "2027-01-11": { visits: 9, views: 9 } },
+          pages: { "/": 17 }, sources: { Google: 10, Instagram: 5 },
+        },
+      },
+      suggestions: { x: { name: "Secret name", area: "b", note: "", date: "2027-01-05" }, y: { name: "c", area: "d", note: "", date: "2027-01-06", photo: true } },
+      users: { u: { username: "someone", ratings: {} } },
+    },
+  });
+  assert.deepEqual(await (await call("/api/summary", { token: key })).json(), {
+    visits: {
+      since: "2026-12-27",
+      lastWeek: { from: "2027-01-04", to: "2027-01-10", visits: 5, views: 7 },
+      weekBefore: { from: "2026-12-28", to: "2027-01-03", visits: 3, views: 4 },
+      pages: { "/": 70 }, sources: { Google: 62, Instagram: 5 },
+    },
+    waiting: { photos: 1, suggestions: 1 }, accounts: 1,
+  });
+  assert.equal((await call("/api/editor", { token: key })).status, 401);
+  assert.equal((await save("a", {}, key)).status, 401);
+  assert.equal((await call("/api/summary")).status, 401);
+  for (let i = 0; i < 20; i++) await call("/api/summary", { token: "guess" });
+  assert.equal((await call("/api/summary", { token: key })).status, 429);
+  const closed = await start(t);
+  assert.equal((await closed.call("/api/summary", { token: key })).status, 401);
 });
 
 test("directions open the right place in each map app", () => {

@@ -90,6 +90,18 @@ function createVisits({ db, now = Date.now }) {
       });
     },
 
+    // The 7 days up to yesterday and the 7 before those, and every page and source since counting began.
+    async summary() {
+      await save();
+      const { docs } = await db.collection("visits").get();
+      const all = docs.reduce((total, doc) => addTo(total, { ...empty(), ...doc.data() }), empty());
+      const week = (daysAgo) => {
+        const dates = Array.from({ length: 7 }, (_, i) => dateOf(now() - (daysAgo + 6 - i) * DAY));
+        return { from: dates[0], to: dates[6], ...sumDays(dates.map((day) => all.days[day]).filter(Boolean)) };
+      };
+      return { since: Object.keys(all.days).sort()[0] ?? null, lastWeek: week(1), weekBefore: week(8), pages: all.pages, sources: all.sources };
+    },
+
     // The newest month comes first. pages and sources are that month's.
     async report() {
       await save();

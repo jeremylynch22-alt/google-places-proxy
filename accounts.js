@@ -48,6 +48,8 @@ function createAccounts({ auth, db, guide, apiKey, fetch = globalThis.fetch }) {
   const usernameTaken = () => new AccountError("That username is taken. Please choose another one.", 409);
 
   return {
+    count: async () => (await users.count().get()).data().count,
+
     // Returns the session cookie.
     async signUp({ username, email, password }) {
       const name = usernames.doc(username.toLowerCase());
