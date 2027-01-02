@@ -679,6 +679,18 @@ test("labels paid product links, and only those", async (t) => {
   assert.match(html, /link marked “Paid link”, Jerberto’s earns a commission/);
 });
 
+test("the merch page's pictures load, and its Buy buttons only go to a secure shop", async (t) => {
+  const { call } = await start(t);
+  const html = await (await call("/merch.html")).text();
+  const cards = html.split('<article class="card">').slice(1);
+  assert.ok(cards.length > 0);
+  for (const card of cards) {
+    assert.equal((await call(`/${/src="([^"]+)"/.exec(card)[1]}`)).status, 200);
+    const link = /<a class="buy"[^>]*>/.exec(card)[0];
+    if (link.includes("href=")) assert.match(link, /href="https:\/\/[^"]+"/); // the links are added once the shop exists
+  }
+});
+
 test("counts visits and page views, and keeps only totals", async (t) => {
   let time = Date.parse("2027-01-01T07:30:00Z"); // still December 31 in San Diego
   const { db, visits, call } = await start(t, { now: () => time });

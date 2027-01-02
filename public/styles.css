@@ -887,6 +887,44 @@ footer nav a {
   font-weight: 600;
 }
 
+/* Four products, so never three in a row and one below */
+.merch {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 600px) {
+  .merch {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (min-width: 1100px) {
+  .merch {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.merch .photo {
+  height: auto;
+  aspect-ratio: 1;
+}
+
+a.buy {
+  flex: 1;
+  padding: 12px 20px;
+  border-radius: 99px;
+  background: var(--red);
+  color: var(--cream);
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+a.buy:hover {
+  text-decoration: underline;
+}
+
 .breadcrumbs {
   margin-bottom: 14px;
   font-weight: 600;
