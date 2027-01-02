@@ -1,0 +1,132 @@
+/* Jerberto's phone page for quick reviews, /review */
+
+.quick {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.quick form, .quick section {
+  padding: 20px;
+  border-radius: 18px;
+  background: var(--cream);
+}
+
+.quick h1 {
+  margin: 0 0 12px;
+  color: var(--red);
+  font-size: 40px;
+  line-height: 1;
+}
+
+.quick h1:focus {
+  outline: 0;
+}
+
+.quick h2 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.quick label {
+  display: block;
+  margin-top: 18px;
+  font-weight: 700;
+}
+
+/* At least 16px, or an iPhone zooms in when one is tapped. */
+.quick input:not([hidden]), .quick textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 2px solid var(--brown);
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--brown);
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.quick input[type="number"] {
+  max-width: 150px;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.quick button {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 18px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--red);
+  color: var(--cream);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.quick button:disabled {
+  opacity: 0.6;
+}
+
+.quick button.quiet {
+  width: auto;
+  min-height: 44px;
+  margin: 0 0 18px;
+  background: transparent;
+  color: var(--brown);
+  font-size: 16px;
+}
+
+.quick a {
+  color: inherit;
+}
+
+.quick-status {
+  min-height: 1.45em;
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.quick-done {
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 2px solid var(--green);
+  border-radius: 10px;
+  background: #FFFFFF;
+  font-weight: 600;
+}
+
+#drafts {
+  margin-bottom: 24px;
+}
+
+.choices {
+  display: grid;
+  gap: 8px;
+}
+
+.quick .choices button {
+  display: block;
+  margin: 0;
+  border: 2px solid var(--brown);
+  background: #FFFFFF;
+  color: var(--brown);
+  text-align: left;
+}
+
+.choices span {
+  display: block;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+#preview {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  margin-top: 12px;
+  border-radius: 10px;
+}

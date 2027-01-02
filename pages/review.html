@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Quick Review | Jerberto’s</title>
+  <meta name="robots" content="noindex" />
+  <meta name="apple-mobile-web-app-title" content="Review" />
+  <meta name="theme-color" content="#C93D1B" />
+  <link rel="icon" href="/images/icon.png" />
+  <link rel="apple-touch-icon" href="/images/icon.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/legal.css" />
+  <link rel="stylesheet" href="/review.css" />
+</head>
+<body>
+  <header class="hero legal-hero">
+    <a class="legal-logo" href="/">
+      <img class="legal-mark" src="/images/logo-mark.webp" alt="" width="462" height="477" />
+      <img src="/images/logo-wordmark.webp" alt="Jerberto’s home" width="1524" height="346" />
+    </a>
+  </header>
+  <div class="awning" aria-hidden="true"></div>
+
+  <main class="quick">
+    <form id="login">
+      <h1>Quick review</h1>
+      <input type="text" autocomplete="username" value="jerberto" hidden />
+      <label>Editing password <input id="password" type="password" autocomplete="current-password" required /></label>
+      <button>Start</button>
+      <p id="loginStatus" class="quick-status" role="status"></p>
+    </form>
+
+    <section id="choose" hidden>
+      <h1 tabindex="-1">Where are you?</h1>
+      <p id="done" class="quick-done" role="status" hidden></p>
+      <div id="drafts" hidden>
+        <h2>Not saved yet</h2>
+        <div id="draftList" class="choices"></div>
+      </div>
+      <button id="nearby" type="button">Show places near me</button>
+      <label>Or search by name or city <input id="search" type="search" autocomplete="off" /></label>
+      <p id="chooseStatus" class="quick-status" role="status"></p>
+      <div id="choices" class="choices"></div>
+      <p class="hint">Not on the list? <a href="/?edit=1">Add it on the editing page</a> first.</p>
+    </section>
+
+    <form id="review" hidden>
+      <button id="back" type="button" class="quiet">Choose another place</button>
+      <h1 id="placeName" tabindex="-1"></h1>
+      <p id="placeAddress"></p>
+      <p id="restored" class="hint" hidden>This is what you typed last time. It hasn’t been saved to the site.</p>
+      <label>Jerberto’s Rating (0 to 5) <input name="jerbertoRating" type="number" inputmode="decimal" min="0" max="5" step="0.1" /></label>
+      <label>Carne asada burrito with cheese (0 to 5) <input name="burritoScore" type="number" inputmode="decimal" min="0" max="5" step="0.1" /></label>
+      <label>3 rolled beef tacos (0 to 5) <input name="rolledTacoScore" type="number" inputmode="decimal" min="0" max="5" step="0.1" /></label>
+      <label>Price for both, in dollars <input name="orderPrice" type="number" inputmode="decimal" min="0.01" max="200" step="0.01" /></label>
+      <label><span id="photoLabel">Photo</span> <input id="photo" type="file" accept="image/*" /></label>
+      <img id="preview" alt="The photo you chose" hidden />
+      <label>A few words <textarea name="writtenReview" maxlength="2000" rows="5"></textarea></label>
+      <button>Put it on the site</button>
+      <p id="reviewStatus" class="quick-status" role="status"></p>
+    </form>
+  </main>
+
+  <script src="/shared.js" defer></script>
+  <script src="/helpers.js" defer></script>
+  <script src="/review.js" defer></script>
+</body>
+</html>

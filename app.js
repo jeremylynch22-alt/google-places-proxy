@@ -74,6 +74,9 @@ function parsePlace(body) {
   return { ...place, region, lat, lng, jerbertoRating, videoUrl, hidden };
 }
 
+// What Jerberto's phone page (/review) can change.
+const REVIEW_FIELDS = ["jerbertoRating", "burritoScore", "rolledTacoScore", "orderPrice", "writtenReview"];
+
 // The page sends a small JPEG, but anyone can send this server anything.
 function visitorPhoto({ photo, photoRights }) {
   if (photo === undefined || photo === null) return null;
@@ -192,6 +195,8 @@ function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
     });
     sendPage(res, homePage(places));
   });
+  // Anyone can open this page, but it shows and saves nothing without the editing password.
+  app.get("/review", (req, res) => res.set("Cache-Control", "no-cache").sendFile(path.join(__dirname, "pages/review.html")));
   app.get("/mexican-food/:city", handle("The page could not be loaded", async (req, res, next) => {
     const html = cityPage(await publicPlaces(), req.params.city);
     if (!html) return next();
@@ -385,6 +390,17 @@ function createApp({ guide, visits, accounts = null, adminToken, fetch }) {
     const id = documentId(req.params.id);
     if (!(await guide.get(id))) return res.status(404).json({ error: "That restaurant is not in the guide." });
     await savePlace(id, req, res);
+  }));
+
+  // Changes only the parts of the review that were sent.
+  app.put("/api/places/:id/review", editorOnly, handle("The review could not be saved", async (req, res) => {
+    const id = documentId(req.params.id);
+    const place = await guide.get(id);
+    if (!place) return res.status(404).json({ error: "That restaurant is not in the guide." });
+    const sent = REVIEW_FIELDS.filter((field) => Object.hasOwn(req.body || {}, field));
+    if (!sent.length) throw new BadRequest("There is nothing to save.");
+    const pick = (from) => Object.fromEntries(sent.map((field) => [field, from[field]]));
+    res.json(publicPlace(await guide.save(id, pick(parsePlace({ ...place, ...pick(req.body) })))));
   }));
 
   // Leaves everything else about the restaurant as it is, so showing it again brings it all back.

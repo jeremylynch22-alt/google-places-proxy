@@ -63,7 +63,8 @@ function showTools({ oldReviews, suggestions }) {
   const addButton = quietButton("Add a restaurant", () => {
     if (!newPlace.children.length) newPlace.append(createPlaceForm(null, { onClose: () => newPlace.replaceChildren() }));
   });
-  tools.replaceChildren(addButton, newPlace);
+  const phonePage = element("p", {}, "At a restaurant? ", element("a", { href: "/review", textContent: "Quick review on your phone" }));
+  tools.replaceChildren(phonePage, addButton, newPlace);
 
   if (suggestions.length) {
     const section = element("section", {}, element("h2", { textContent: "Suggestions and photos from visitors" }));
