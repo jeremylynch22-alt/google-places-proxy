@@ -75,8 +75,8 @@ function parsePlace(body) {
   return { ...place, region, lat, lng, jerbertoRating, videoUrl, hidden };
 }
 
-// What Jerberto's phone page (/review) can change.
-const REVIEW_FIELDS = ["jerbertoRating", "burritoScore", "rolledTacoScore", "orderPrice", "writtenReview"];
+// What Jerberto's phone page (/review) and spreadsheets can change.
+const REVIEW_FIELDS = ["jerbertoRating", "burritoScore", "rolledTacoScore", "orderPrice", "writtenReview", "videoUrl"];
 
 // The page sends a small JPEG, but anyone can send this server anything.
 function visitorPhoto({ photo, photoRights }) {
@@ -423,7 +423,8 @@ function createApp({ guide, visits, accounts = null, videos = null, adminToken, 
     const sent = REVIEW_FIELDS.filter((field) => Object.hasOwn(req.body || {}, field));
     if (!sent.length) throw new BadRequest("There is nothing to save.");
     const pick = (from) => Object.fromEntries(sent.map((field) => [field, from[field]]));
-    res.json(publicPlace(await guide.save(id, pick(parsePlace({ ...place, ...pick(req.body) })))));
+    const saved = await guide.save(id, pick(parsePlace({ ...place, ...pick(req.body) })));
+    res.json(publicPlace(sent.includes("videoUrl") ? await savePicture(guide, saved, fetch) : saved));
   }));
 
   // Leaves everything else about the restaurant as it is, so showing it again brings it all back.

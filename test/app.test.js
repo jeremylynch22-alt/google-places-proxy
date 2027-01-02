@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const http = require("node:http");
 const { test } = require("node:test");
 const { createAccounts } = require("../accounts");
@@ -11,6 +12,7 @@ const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
 const { createVideos } = require("../videos");
 const { matchVideo, videoCaption, videoTitle } = require("../public/video-match");
+const { checkReviews, describeChanges, fillTemplate, unzip } = require("../public/spreadsheet");
 const { createVisits } = require("../visits");
 const { isShort, youtubeId } = require("../youtube");
 const regionToZips = require("../regionToZips");
@@ -284,6 +286,67 @@ test("a quick review changes only what was sent", async (t) => {
   assert.equal((await review("a", { name: "Changed" })).status, 400);
   assert.equal((await review("nowhere", { jerbertoRating: 4 })).status, 404);
   assert.equal((await review("a", { jerbertoRating: 4 }, "wrong")).status, 401);
+});
+
+test("a video link from a spreadsheet brings its picture", async (t) => {
+  const { call, places } = await start(t);
+  const body = { videoUrl: "https://www.youtube.com/watch?v=abcdefgh" };
+  assert.equal((await call("/api/places/a/review", { method: "PUT", token: "secret", body })).status, 200);
+  const [place] = await places();
+  assert.equal(place.youtubeId, "abcdefgh");
+  assert.ok(place.photo);
+  assert.equal((await call("/api/places/a/review", { method: "PUT", token: "secret", body: { videoUrl: "nope" } })).status, 400);
+});
+
+const HEADINGS = ["Restaurant", "Jerberto\u2019s Rating (0 to 5)", "Burrito score (0 to 5)", "Rolled taco score (0 to 5)", "Price for both (dollars)", "Written review", "Video link"];
+const sheet = (...rows) => [[{ number: 1, cells: HEADINGS }, ...rows.map((cells, index) => ({ number: index + 2, cells }))]];
+
+test("a spreadsheet's rows are sorted into new, existing, unchanged and wrong", () => {
+  const nothing = { jerbertoRating: null, videoUrl: null };
+  const places = [
+    { ...BASE[0], ...nothing, jerbertoRating: 4.1, writtenReview: "Good" },
+    { ...BASE[1], ...nothing },
+    { ...BASE[1], ...nothing, id: "c", address: "3 Main St, Vista, CA 92083" },
+    { id: "d", name: "Delta", address: "", ...nothing },
+    { id: "e", name: "Echo", address: "", ...nothing, jerbertoRating: 3 },
+  ];
+  const { reviews, same, problems } = checkReviews(sheet(
+    ["Alpha Tacos, 1 Main St, San Diego, CA 92101", 4.300000000000001, , , " $18.50 ", "Good", ""],
+    ["beta burritos 3 main st vista ca 92083", "0", , , , " Line one\r\nLine two "],
+    ["Beta Burritos", 4],
+    ["Delta", 4.25],
+    ["Delta", , , , 0],
+    [, 4],
+    ["Nowhere", 4],
+    ["Echo", 3],
+    ["Beta Burritos, 2 Main St, Encinitas, CA 92024"],
+    ["Echo", 5],
+    [],
+  ), places);
+  assert.deepEqual(reviews.map(({ row, place, changes, exists }) => [row, place.id, changes, exists]), [
+    [2, "a", { jerbertoRating: 4.3, orderPrice: 18.5 }, true],
+    [3, "c", { jerbertoRating: 0, writtenReview: "Line one\nLine two" }, false],
+  ]);
+  assert.equal(describeChanges(reviews[0]), "rating 4.1 \u2192 4.3, price $18.50");
+  assert.equal(same, 1);
+  assert.deepEqual(problems.map((text) => text.split(":")[0]), ["Row 4", "Row 5", "Row 6", "Row 7", "Row 8", "Row 11"]);
+  assert.match(problems[0], /2 places/);
+  assert.match(problems[1], /4\.25/);
+
+  assert.throws(() => checkReviews([[{ number: 1, cells: ["Restaurant", "Already reviewed"] }]], places), /template/);
+  assert.match(checkReviews([[{ number: 1, cells: HEADINGS.slice(0, 6) }]], places).problems[0], /Video link/);
+});
+
+test("the downloaded template lists the restaurants in the guide", async () => {
+  const file = fs.readFileSync(require.resolve("../public/review-template.xlsx"));
+  const places = [{ ...BASE[1], name: "B & <Sons>", jerbertoRating: 4 }, { ...BASE[0], jerbertoRating: null }, { id: "h", name: "Gone", hidden: true }];
+  const filled = await fillTemplate(new Uint8Array(file).buffer, places);
+  const files = await unzip(await filled.arrayBuffer());
+  const read = (path) => new TextDecoder().decode(files.get(path));
+  const rows = [...read("xl/worksheets/sheet3.xml").matchAll(/<t>([^<]*)<\/t>/g)].map(([, text]) => text);
+  assert.deepEqual(rows.slice(2), ["Alpha Tacos, 1 Main St, San Diego, CA 92101", "B &amp; &lt;Sons&gt;, 2 Main St, Encinitas, CA 92024", "Yes"]);
+  assert.match(read("xl/worksheets/sheet1.xml"), /Restaurants!\$A\$2:\$A\$3</);
+  for (const heading of HEADINGS) assert.ok(read("xl/worksheets/sheet1.xml").includes(heading.replace("\u2019", "'")), heading);
 });
 
 test("the burrito and rolled taco scores and the price are optional, shown and can be cleared", async (t) => {

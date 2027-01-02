@@ -639,4 +639,5 @@ $("search").value ||= new URLSearchParams(location.search).get("q") || "";
 requestJson("/api/places")
   .then((data) => loaded || setPlaces(data.places))
   .catch((err) => loaded || ($("status").textContent = err.message));
-if (editMode) document.head.append(element("script", { src: "edit.js" }));
+// async: false keeps them in this order.
+if (editMode) document.head.append(...["spreadsheet.js", "edit.js"].map((src) => element("script", { src, async: false })));
