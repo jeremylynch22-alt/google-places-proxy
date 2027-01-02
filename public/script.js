@@ -1,6 +1,7 @@
 // The whole list is loaded once. Filters, search and the map reuse it.
 // The server puts the first cards in the page (see pages.js). This replaces them once the list is in.
-// edit.js adds the editing tools at /?edit=1. shared.js has the functions the server uses too.
+// edit.js adds the editing tools at /?edit=1. helpers.js has what review.js uses too, and shared.js
+// what the server uses too.
 
 const $ = (id) => document.getElementById(id);
 const MENU_SIZE = 9; // before "Show all"
@@ -16,19 +17,6 @@ let chosenLetter = null; // the one a visitor jumped to on this page
 let addEditControls = () => {}; // set by edit.js
 let onlyHidden = () => false; // set by edit.js
 let createVisitorRating = () => ""; // set by accounts.js
-
-function element(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-async function requestJson(url, options) {
-  const response = await fetch(url, options);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `The server answered ${response.status}.`);
-  return data;
-}
 
 function setPlaces(list) {
   places = list.sort((a, b) => a.name.localeCompare(b.name));
@@ -440,28 +428,6 @@ async function openMap() {
 }
 
 // Suggestions and visitors' photos
-
-const PHOTO_SIZE = 1000; // pixels, longest side
-const MAX_PHOTO_BYTES = 600_000;
-
-// A smaller JPEG, which also leaves out the location a phone stores in its photos.
-async function shrinkPhoto(file) {
-  const picture = await createImageBitmap(file).catch(() => {
-    throw new Error("That photo can't be opened here. Try a JPEG or PNG.");
-  });
-  const scale = Math.min(1, PHOTO_SIZE / Math.max(picture.width, picture.height));
-  const canvas = element("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#FFF6E8"; // behind transparent pictures
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  let jpeg;
-  for (const quality of [0.8, 0.6, 0.4]) {
-    jpeg = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (jpeg && jpeg.size <= MAX_PHOTO_BYTES) return jpeg;
-  }
-  throw new Error("That photo can't be made small enough. Try another one.");
-}
 
 function toBase64(blob) {
   return new Promise((resolve, reject) => {

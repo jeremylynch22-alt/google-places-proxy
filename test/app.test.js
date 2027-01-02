@@ -261,6 +261,26 @@ test("a written review is saved, shown to visitors and can be cleared", async (t
   assert.equal(await review(), undefined);
 });
 
+test("a quick review changes only what was sent", async (t) => {
+  const { call, places, save } = await start(t);
+  const review = (id, body, token = "secret") => call(`/api/places/${id}/review`, { method: "PUT", token, body });
+  assert.match(await (await call("/review")).text(), /noindex/);
+  await save("a", { name: "Alpha", jerbertoRating: 3, burritoScore: 4.1, videoUrl: "https://example.com/a.mp4" });
+  assert.equal((await review("a", { rolledTacoScore: 4.5, orderPrice: 18.5, writtenReview: "Crisp", name: "Changed", hidden: true })).status, 200);
+  const [place] = await places();
+  const { name, jerbertoRating, burritoScore, rolledTacoScore, orderPrice, writtenReview, videoUrl } = place;
+  assert.deepEqual({ name, jerbertoRating, burritoScore, rolledTacoScore, orderPrice, writtenReview, videoUrl }, {
+    name: "Alpha", jerbertoRating: 3, burritoScore: 4.1, rolledTacoScore: 4.5, orderPrice: 18.5, writtenReview: "Crisp", videoUrl: "https://example.com/a.mp4",
+  });
+  await review("a", { jerbertoRating: null });
+  assert.equal((await places())[0].jerbertoRating, null);
+
+  assert.equal((await review("a", { jerbertoRating: 9 })).status, 400);
+  assert.equal((await review("a", { name: "Changed" })).status, 400);
+  assert.equal((await review("nowhere", { jerbertoRating: 4 })).status, 404);
+  assert.equal((await review("a", { jerbertoRating: 4 }, "wrong")).status, 401);
+});
+
 test("shows a picture from the video until Jerberto adds a photo", async (t) => {
   const { save, call, places, db, stills } = await start(t);
   const picture = async () => {
