@@ -2,6 +2,7 @@
 // each city, and a page for each restaurant Jerberto has reviewed. Restaurants without a review
 // get no page of their own, because Google treats lots of near-empty pages as spam.
 
+const { distance } = require("./public/distance");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -234,11 +235,6 @@ function cityPage(places, id) {
     <p class="lead">Know a place we’re missing? <a href="/#suggest">Tell Jerberto</a>.</p>
     ${cityLinks([...cities.values()].filter((other) => other !== city), "Other cities")}`,
   });
-}
-
-// Kilometers, good enough for sorting within the county.
-function distance(a, b) {
-  return Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 93);
 }
 
 // Returns { html }, { moved: path } if the restaurant's name has changed since, or null.

@@ -5,6 +5,7 @@ const { createAccounts } = require("../accounts");
 const { createApp } = require("../app");
 const { createGuide } = require("../guide");
 const { directionsUrl, mobileKind } = require("../public/directions");
+const { distance, milesText } = require("../public/distance");
 const { cleanJpeg } = require("../jpeg");
 const { createLimiter } = require("../limiter");
 const { createVisits } = require("../visits");
@@ -668,4 +669,13 @@ test("only phones and tablets are asked for a map app", () => {
   assert.equal(kind("Linux; Android 16", 5, true), "other");
   assert.equal(kind("X11; Linux x86_64", 5, true), "other"); // an Android tablet
   assert.equal(kind("Windows NT 10.0", 10), null); // a laptop with a touch screen
+});
+
+test("distances are in miles and close to the real ones", () => {
+  const sanDiego = { lat: 32.7157, lng: -117.1611 };
+  const escondido = { lat: 33.1192, lng: -117.0864 }; // 28.2 miles away
+  assert.equal(milesText(distance(sanDiego, escondido)), "28 mi");
+  assert.equal(milesText(0.05), "Under 0.1 mi");
+  assert.equal(milesText(1.609 * 2.34), "2.3 mi");
+  assert.equal(milesText(1.609 * 9.96), "10 mi");
 });
