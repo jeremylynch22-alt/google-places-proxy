@@ -245,7 +245,7 @@ test("rejects bad details", async (t) => {
   const { save, call, db } = await start(t);
   const bad = [
     { name: " " }, { name: "x".repeat(101) }, { name: 5 }, { region: "toString" }, { region: null }, { jerbertoRating: 9 },
-    { jerbertoRating: "4" }, { videoUrl: "javascript:alert(1)" }, { lat: 0, lng: 0 }, { lat: null }, { hidden: "yes" }, { writtenReview: 5 }, { writtenReview: "x".repeat(2001) }, { oldReview: "a/b" },
+    { jerbertoRating: "4" }, { videoUrl: "javascript:alert(1)" }, { lat: 0, lng: 0 }, { lat: null }, { hidden: "yes" }, { writtenReview: 5 }, { burritoScore: 5.1 }, { burritoScore: "4" }, { rolledTacoScore: 4.25 }, { orderPrice: 0 }, { orderPrice: 18.505 }, { orderPrice: 201 }, { writtenReview: "x".repeat(2001) }, { oldReview: "a/b" },
   ];
   for (const changes of bad) assert.equal((await save("a", changes)).status, 400, JSON.stringify(changes));
   assert.equal((await call("/api/places/nope", { method: "PUT", token: "secret", body: BASE[0] })).status, 404);
@@ -259,6 +259,26 @@ test("a written review is saved, shown to visitors and can be cleared", async (t
   assert.equal(await review(), "Great salsa.\n\nGet the rolled tacos.");
   await save("a", { writtenReview: "" });
   assert.equal(await review(), undefined);
+});
+
+test("the burrito and rolled taco scores and the price are optional, shown and can be cleared", async (t) => {
+  const { call, places, save } = await start(t);
+  const fields = async () => {
+    const { burritoScore, rolledTacoScore, orderPrice, page } = (await places())[0];
+    return { burritoScore, rolledTacoScore, orderPrice, hasPage: Boolean(page) };
+  };
+  const nothing = { burritoScore: undefined, rolledTacoScore: undefined, orderPrice: undefined, hasPage: false };
+  await save("a", { orderPrice: 18.5 });
+  assert.deepEqual(await fields(), { ...nothing, orderPrice: 18.5 }); // a price is not a review
+  assert.equal((await save("a", { burritoScore: 4.6, rolledTacoScore: 0, orderPrice: 18.5 })).status, 200);
+  assert.deepEqual(await fields(), { burritoScore: 4.6, rolledTacoScore: 0, orderPrice: 18.5, hasPage: true });
+  for (const path of ["/", (await places())[0].page]) {
+    const html = await (await call(path)).text();
+    for (const value of ["4.6", "0.0", "$18.50"]) assert.ok(html.includes(`<dd>${value}</dd>`), `${path} ${value}`);
+  }
+  await save("a", { jerbertoRating: 4 });
+  assert.deepEqual(await fields(), { ...nothing, hasPage: true });
+  assert.ok(!(await (await call("/")).text()).includes('class="order"'));
 });
 
 test("shows a picture from the video until Jerberto adds a photo", async (t) => {

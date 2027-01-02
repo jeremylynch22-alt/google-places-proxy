@@ -416,6 +416,33 @@ main {
   line-height: 1;
 }
 
+/* Jerberto's scores for the burrito and the rolled tacos */
+.order {
+  margin: 14px 0 0;
+}
+
+.order div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.order div + div {
+  border-top: 2px dotted var(--brown);
+}
+
+.order dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.review-page .order {
+  max-width: 340px;
+  margin: 20px 0;
+  font-size: 18px;
+}
+
 .card-bottom {
   display: flex;
   flex-wrap: wrap;

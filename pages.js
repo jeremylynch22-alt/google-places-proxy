@@ -5,7 +5,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { drawingFor, isReviewed, simplify } = require("./public/shared");
+const { drawingFor, isReviewed, orderDetails, simplify } = require("./public/shared");
 
 const SITE = "https://jerbertos.com";
 const HOME = fs.readFileSync(path.join(__dirname, "pages/home.html"), "utf8");
@@ -104,9 +104,14 @@ const photo = (place, loading = "lazy") => place.photo
 const score = ({ jerbertoRating }) => jerbertoRating === null ? ""
   : `<div class="score" role="img" aria-label="Jerberto's Rating: ${jerbertoRating} out of 5">${jerbertoRating.toFixed(1)}</div>`;
 
+function order(place) {
+  const details = orderDetails(place).map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`);
+  return details.length ? `<dl class="order">${details.join("")}</dl>` : "";
+}
+
 // Looks like the cards script.js makes.
 const card = (place) => `<article class="card">${photo(place)}<div class="card-body">
-  <div class="card-top"><div><h3><a href="${place.page}">${escape(place.name)}</a></h3><p>${escape(place.address || place.region)}</p></div>${score(place)}</div>
+  <div class="card-top"><div><h3><a href="${place.page}">${escape(place.name)}</a></h3><p>${escape(place.address || place.region)}</p></div>${score(place)}</div>${order(place)}
   <div class="card-bottom">${mapsLink(place, "See it on Google Maps")}</div></div></article>`;
 
 const row = (place) => {
@@ -281,6 +286,7 @@ function restaurantPage(places, slugAndHash, { canRate }) {
         <h1>${escape(name)}</h1>
         <p>${escape(address || place.region)}</p>
         ${jerbertoRating === null ? "" : `<div class="rating">${score(place)}<span>Jerberto’s Rating, out of 5</span></div>`}
+        ${order(place)}
         ${writtenReview ? `<h2>Jerberto’s review</h2>\n<p class="written-review">${escape(writtenReview)}</p>` : ""}
         ${videoUrl ? `<p><a class="watch" target="_blank" rel="noopener" href="${escape(videoUrl)}">Watch review</a></p>` : ""}
         <p>${visitors ? `Visitors: ${visitors}. ` : ""}Been here? <a href="/?q=${escape(encodeURIComponent(name))}">Find it on the list</a> to ${canRate ? "rate it or " : ""}add a photo.</p>
