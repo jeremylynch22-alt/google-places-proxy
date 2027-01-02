@@ -64,7 +64,11 @@ function showTools({ oldReviews, suggestions, videos }) {
     if (!newPlace.children.length) newPlace.append(createPlaceForm(null, { onClose: () => newPlace.replaceChildren() }));
   });
   const phonePage = element("p", {}, "At a restaurant? ", element("a", { href: "/review", textContent: "Quick review on your phone" }));
-  tools.replaceChildren(phonePage, addButton, newPlace);
+  const upload = element("div");
+  const uploadButton = quietButton("Upload a spreadsheet", () => {
+    if (!upload.children.length) upload.append(createUpload(() => upload.replaceChildren()));
+  });
+  tools.replaceChildren(phonePage, element("div", { className: "actions" }, addButton, uploadButton), newPlace, upload);
 
   if (videos.length) {
     const section = element(
@@ -91,6 +95,101 @@ function showTools({ oldReviews, suggestions, videos }) {
     oldReviews.forEach((review) => section.append(createMatch(review)));
     tools.append(section);
   }
+}
+
+// Many reviews at once. spreadsheet.js reads the file and finds what would change.
+function createUpload(onClose) {
+  const message = element("p");
+  message.setAttribute("role", "status");
+  const file = element("input", { type: "file", accept: ".xlsx" });
+  const plan = element("div");
+  const form = element("div", { className: "edit-form" });
+  const list = (title, lines) => element("details", { open: lines.length <= 10 }, element("summary", { textContent: title }), element("ul", {}, ...lines.map((line) => element("li", { textContent: line }))));
+  const reviewLine = (review) => `${placeLabel(review.place)}: ${describeChanges(review)}${review.place.hidden ? " (hidden from visitors)" : ""}`;
+  const count = (number, one, many) => `${number.toLocaleString("en-US")} ${number === 1 ? one : many}`;
+
+  const download = quietButton("Download the template", () => attempt(form, message, "Preparing...", async () => {
+    const response = await fetch("/review-template.xlsx");
+    if (!response.ok) throw new Error("The template could not be loaded. Please try again.");
+    const href = URL.createObjectURL(await fillTemplate(await response.arrayBuffer(), places));
+    element("a", { href, download: "jerbertos-reviews.xlsx" }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
+    return "Downloaded. Fill it in, then choose the file here.";
+  }));
+
+  // One at a time, so a lost connection leaves every restaurant either done or untouched.
+  const save = (reviews) => attempt(form, message, "Saving...", async () => {
+    const saved = [];
+    const failed = [];
+    for (const review of reviews) {
+      message.textContent = `Saving ${saved.length + failed.length + 1} of ${reviews.length}. Keep this page open.`;
+      try {
+        saved.push(await api(`/api/places/${encodeURIComponent(review.place.id)}/review`, "PUT", review.changes));
+      } catch (err) {
+        failed.push(`${placeLabel(review.place)}: ${err.message}`);
+      }
+    }
+    replacePlaces(saved);
+    file.value = "";
+    plan.replaceChildren(...(failed.length ? [list(`${count(failed.length, "review was", "reviews were")} not saved`, failed), element("p", { textContent: "Upload the same file again to try those again." })] : []));
+    return `Saved ${count(saved.length, "review", "reviews")}.`;
+  });
+
+  file.addEventListener("change", () => {
+    plan.replaceChildren();
+    if (!file.files.length) return;
+    attempt(form, message, "Checking...", async () => {
+      let sheets;
+      try {
+        sheets = await readSheets(await file.files[0].arrayBuffer());
+      } finally {
+        file.value = ""; // so the same file can be chosen again after a correction
+      }
+      places = (await api("/api/editor", "GET")).places; // reviews may have been added elsewhere since this page was opened
+      updateHiddenFilter();
+      setPlaces(places);
+      const { reviews, same, problems } = checkReviews(sheets, places);
+      const added = reviews.filter(({ exists }) => !exists);
+      const existing = reviews.filter(({ exists }) => exists);
+      if (problems.length) plan.append(list(`${count(problems.length, "problem", "problems")}. ${problems.length === 1 ? "This is" : "These are"} left out`, problems));
+      if (added.length) plan.append(list(count(added.length, "new review", "new reviews"), added.map(reviewLine)));
+      if (existing.length) {
+        plan.append(
+          list(`${count(existing.length, "restaurant already has", "restaurants already have")} a review`, existing.map(reviewLine)),
+          element("p", { textContent: "Do you want to replace what’s on the site, or skip these? Replacing only changes what is listed here. Empty cells leave the site as it is." })
+        );
+      }
+      if (same) plan.append(element("p", { textContent: `${count(same, "row is", "rows are")} already on the site exactly like this.` }));
+      const actions = element("div", { className: "actions" });
+      const button = (textContent, chosen) => {
+        const choice = element("button", { type: "button", textContent });
+        choice.addEventListener("click", () => save(chosen));
+        actions.append(choice);
+      };
+      if (existing.length) {
+        button(added.length ? `Add ${added.length} and replace ${existing.length}` : `Replace ${existing.length}`, reviews);
+        if (added.length) button(`Add ${added.length} and skip ${existing.length}`, added);
+      } else if (added.length) button(`Add ${count(added.length, "review", "reviews")}`, added);
+      if (reviews.length) {
+        actions.append(quietButton(added.length ? "Cancel" : "Skip", () => {
+          plan.replaceChildren();
+          message.textContent = "Nothing was changed.";
+        }));
+        plan.append(actions);
+      }
+      return reviews.length ? "Nothing is saved yet." : "There is nothing to add from this file.";
+    });
+  });
+
+  form.append(
+    element("p", { textContent: "Download the template, fill in one row for each restaurant, then choose the file here. You see what will change before anything is saved." }),
+    download,
+    element("label", {}, "Your filled-in spreadsheet (.xlsx)", file),
+    message,
+    plan,
+    element("div", { className: "actions" }, quietButton("Close", onClose))
+  );
+  return form;
 }
 
 // "/mexican-food/chula-vista" as "Chula Vista list".
@@ -283,10 +382,15 @@ function createMatch(review) {
   return item;
 }
 
-function replacePlace(saved) {
-  openForms.get(saved.id)?.remove();
-  openForms.delete(saved.id);
-  places = [...places.filter(({ id }) => id !== saved.id), saved];
+const replacePlace = (saved) => replacePlaces([saved]);
+
+function replacePlaces(saved) {
+  const ids = new Set(saved.map(({ id }) => id));
+  for (const id of ids) {
+    openForms.get(id)?.remove();
+    openForms.delete(id);
+  }
+  places = [...places.filter(({ id }) => !ids.has(id)), ...saved];
   updateHiddenFilter(); // before the list is drawn, because it can switch the filter off
   setPlaces(places);
 }

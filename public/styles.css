@@ -1383,7 +1383,7 @@ a.watch {
   margin-top: 4px;
 }
 
-.edit-form .actions {
+.edit-form .actions, .edit-tools > .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1412,6 +1412,21 @@ a.watch {
 
 .edit-tools form.edit-form {
   max-width: 640px;
+}
+
+.edit-form summary {
+  padding: 10px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.edit-form button + label {
+  margin-top: 14px;
+}
+
+.edit-form details li {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
 }
 
 .visits table {
